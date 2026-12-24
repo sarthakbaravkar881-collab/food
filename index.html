@@ -1,0 +1,1698 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="RescuePlate AI helps restaurants, bakeries, shelters, and conscious diners predict surplus, prevent waste, and rescue nourishing meals in minutes."
+    />
+    <meta name="theme-color" content="#153226" />
+    <title>RescuePlate AI — Good food deserves a second chance.</title>
+
+    <!-- Custom inline SVG favicon -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23153226'/%3E%3Ccircle cx='32' cy='34' r='16' fill='none' stroke='%23FAF7F0' stroke-width='3'/%3E%3Cpath d='M32 16c6.5 1 11 5.5 11.5 12-6.5-.5-11.2-5-11.5-12Z' fill='%238BC39C'/%3E%3Cpath d='M25 34c2.8 4 6.6 6 12.2 4.5' fill='none' stroke='%23FAF7F0' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+
+    <!-- Editorial Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <!-- ======================== HEADER ======================== -->
+    <header class="site-header" id="site-header">
+      <div class="container header-inner">
+        <a href="#top" class="brand" aria-label="RescuePlate AI Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="36" height="36" rx="11" fill="#153226" />
+              <circle cx="18" cy="19.5" r="8.5" stroke="#FAF7F0" stroke-width="2" />
+              <path
+                d="M18 9.2c4.1.6 7 3.3 7.3 7.3-4.1-.3-7-3-7.3-7.3Z"
+                fill="#8BC39C"
+              />
+              <path
+                d="M14 19.6c1.8 2.4 4.2 3.6 7.5 2.6"
+                stroke="#FAF7F0"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>RescuePlate</strong><span class="brand-ai">AI</span>
+          </span>
+        </a>
+
+        <nav class="desktop-nav" aria-label="Primary navigation">
+          <a href="#impact" class="nav-link">Impact</a>
+          <a href="#workflow" class="nav-link">How it Works</a>
+          <a href="#platform" class="nav-link">Platform</a>
+          <a href="#roles" class="nav-link">Roles</a>
+          <a href="#stories" class="nav-link">Stories</a>
+        </nav>
+
+        <div class="header-actions">
+          <button type="button" class="btn btn-ghost" data-open-modal="signin-modal">
+            Sign in
+          </button>
+          <button type="button" class="btn btn-primary" data-open-modal="onboarding-modal">
+            Get started
+            <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                d="M4.5 10h11m0 0-4.2-4.2M15.5 10l-4.2 4.2"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="mobile-toggle"
+            id="mobile-menu-toggle"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="mobile-drawer"
+          >
+            <span></span>
+            <span></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Navigation Drawer -->
+      <div class="mobile-drawer" id="mobile-drawer" hidden>
+        <nav class="mobile-nav" aria-label="Mobile navigation">
+          <a href="#impact" class="mobile-nav-link">Impact</a>
+          <a href="#workflow" class="mobile-nav-link">How it Works</a>
+          <a href="#platform" class="mobile-nav-link">Platform</a>
+          <a href="#roles" class="mobile-nav-link">Roles</a>
+          <a href="#stories" class="mobile-nav-link">Stories</a>
+          <a href="#faq" class="mobile-nav-link">FAQ</a>
+          <div class="mobile-nav-actions">
+            <button type="button" class="btn btn-secondary btn-block" data-open-modal="signin-modal">
+              Sign in
+            </button>
+            <button type="button" class="btn btn-primary btn-block" data-open-modal="onboarding-modal">
+              Get started free
+            </button>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <!-- ======================== HERO ======================== -->
+      <section class="hero" id="top" aria-labelledby="hero-heading">
+        <div class="hero-ambient" aria-hidden="true"></div>
+        <div class="container hero-grid">
+          <div class="hero-copy reveal">
+            <div class="eyebrow-pill">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span>Live across 18 cities · 1,240+ partner kitchens</span>
+            </div>
+
+            <h1 id="hero-heading" class="hero-title">
+              Good food deserves a <em>second chance.</em>
+            </h1>
+
+            <p class="hero-subtitle">
+              RescuePlate AI predicts kitchen surplus hours before close, prevents over-prep with
+              gentle menu nudges, and routes fresh, safe meals to local shelters and neighbors in
+              under 15 minutes.
+            </p>
+
+            <div class="hero-cta-row">
+              <button
+                type="button"
+                class="btn btn-primary btn-lg"
+                data-open-modal="onboarding-modal"
+              >
+                Start rescuing free
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M4.5 10h11m0 0-4.2-4.2M15.5 10l-4.2 4.2"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+              <button type="button" class="btn btn-secondary btn-lg" data-open-modal="demo-modal">
+                <span class="play-circle" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M5.5 3.6v8.8L12.6 8 5.5 3.6Z" />
+                  </svg>
+                </span>
+                Watch 2-min demo
+              </button>
+            </div>
+
+            <div class="hero-trust">
+              <div class="avatar-stack" aria-hidden="true">
+                <span class="avatar av-1">MK</span>
+                <span class="avatar av-2">DO</span>
+                <span class="avatar av-3">EM</span>
+                <span class="avatar av-4">+</span>
+              </div>
+              <div class="trust-text">
+                <strong>2.4M+ meals redirected</strong> from landfills with verified cold-chain
+                safety and zero added kitchen stress.
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-visual reveal reveal-delay-1">
+            <div class="hero-photo-frame">
+              <img
+                src="./assets/bowl-feature.jpg"
+                alt="Handcrafted stoneware bowl filled with roasted sweet potato, chickpeas, avocado, cherry tomatoes, microgreens, and tahini drizzle"
+                width="1200"
+                height="800"
+                fetchpriority="high"
+              />
+              <div class="hero-photo-veil" aria-hidden="true"></div>
+
+              <!-- Floating live forecast card -->
+              <div class="float-card float-card-top" aria-label="Live AI forecast summary">
+                <div class="float-icon float-icon-green" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="M4 16.5 9.5 11l3.8 3.5L20 7.5"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M15.5 7.5H20V12"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </div>
+                <div class="float-meta">
+                  <span class="float-label">Surplus forecast · 4:30 PM</span>
+                  <strong class="float-value">94.2% accuracy · 18 kg flagged</strong>
+                </div>
+              </div>
+
+              <!-- Floating live rescue dispatch card -->
+              <div class="float-card float-card-bottom" aria-label="Live rescue dispatch match">
+                <div class="float-bottom-head">
+                  <span class="status-chip">
+                    <span class="status-dot" aria-hidden="true"></span>
+                    Matched in 9 mins
+                  </span>
+                  <span class="mono-tag">ETA 11 min</span>
+                </div>
+                <strong class="float-bottom-title">32 warm meals → Meadowbrook Shelter</strong>
+                <div class="float-route-bar" aria-hidden="true">
+                  <span class="route-fill"></span>
+                </div>
+                <div class="float-bottom-foot">
+                  <span>Hearth &amp; Grain Bistro</span>
+                  <span>24.6 kg CO₂e saved</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Partner strip -->
+        <div class="container partner-strip" aria-label="Trusted community and hospitality partners">
+          <p class="partner-caption">Trusted by kitchens, cooperatives &amp; shelters</p>
+          <div class="partner-logos">
+            <span class="partner-wordmark serif-mark">Hearth &amp; Grain</span>
+            <span class="partner-wordmark">GreenTable Collective</span>
+            <span class="partner-wordmark serif-mark">Meadowbrook</span>
+            <span class="partner-wordmark">Urban Roots Co-op</span>
+            <span class="partner-wordmark serif-mark">Harbor Bistro</span>
+            <span class="partner-wordmark">Mercy Kitchens</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================== IMPACT STATS ======================== -->
+      <section class="section impact-section" id="impact" aria-labelledby="impact-heading">
+        <div class="container">
+          <div class="impact-sanctuary reveal">
+            <div class="impact-glow" aria-hidden="true"></div>
+            <svg
+              class="impact-botanical"
+              viewBox="0 0 420 420"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="320" cy="90" r="170" stroke="currentColor" stroke-width="1" />
+              <circle cx="320" cy="90" r="120" stroke="currentColor" stroke-width="1" />
+              <path
+                d="M210 340c70-35 125-100 150-190"
+                stroke="currentColor"
+                stroke-width="1.2"
+              />
+            </svg>
+
+            <div class="impact-header">
+              <div>
+                <p class="eyebrow eyebrow-light">Measured climate &amp; community impact</p>
+                <h2 id="impact-heading" class="section-title title-light">
+                  Every rescued plate leaves a lasting mark.
+                </h2>
+              </div>
+              <p class="impact-intro">
+                We track every kilogram from prep table to dining table with verifiable carbon,
+                water, and meal-equivalent accounting — ready for ESG reporting and tax receipts.
+              </p>
+            </div>
+
+            <div class="stats-grid" role="list">
+              <article class="stat-card" role="listitem">
+                <div class="stat-number" data-count="2418000" data-suffix="+">2,418,000+</div>
+                <div class="stat-label">Meals rescued</div>
+                <p class="stat-desc">Fresh, chef-prepared dishes routed to neighbors instead of waste bins.</p>
+              </article>
+
+              <article class="stat-card" role="listitem">
+                <div class="stat-number" data-count="1854" data-suffix=" t">1,854 t</div>
+                <div class="stat-label">CO₂e prevented</div>
+                <p class="stat-desc">Avoided methane and upstream agricultural emissions since launch.</p>
+              </article>
+
+              <article class="stat-card" role="listitem">
+                <div class="stat-number" data-count="94" data-suffix="%">94%</div>
+                <div class="stat-label">Forecast accuracy</div>
+                <p class="stat-desc">Across dinner service, bakeries, cafés, and hotel buffet lines.</p>
+              </article>
+
+              <article class="stat-card" role="listitem">
+                <div class="stat-number" data-count="14" data-suffix=" min">14 min</div>
+                <div class="stat-label">Average pickup match</div>
+                <p class="stat-desc">From surplus alert to confirmed volunteer or shelter courier ETA.</p>
+              </article>
+            </div>
+
+            <!-- Interactive Impact Estimator -->
+            <div class="estimator-panel">
+              <div class="estimator-controls">
+                <div class="estimator-head">
+                  <label for="meals-slider" class="estimator-label">
+                    Estimate your kitchen's annual impact
+                  </label>
+                  <output for="meals-slider" id="meals-output" class="estimator-output">
+                    250 meals / week
+                  </output>
+                </div>
+                <input
+                  type="range"
+                  id="meals-slider"
+                  class="impact-slider"
+                  min="50"
+                  max="2000"
+                  step="50"
+                  value="250"
+                  aria-describedby="estimator-note"
+                />
+                <div class="slider-ticks" aria-hidden="true">
+                  <span>50 (Café)</span>
+                  <span>500 (Bistro)</span>
+                  <span>1,200 (Hotel)</span>
+                  <span>2,000 (Group)</span>
+                </div>
+                <p id="estimator-note" class="estimator-note">
+                  Modeled at 0.76 kg CO₂e, 620 L water, and $3.80 food-cost value recovered per rescued meal.
+                </p>
+              </div>
+
+              <div class="estimator-results" aria-live="polite">
+                <div class="est-metric">
+                  <span class="est-label">Annual meals</span>
+                  <strong id="est-meals" class="est-value">13,000</strong>
+                </div>
+                <div class="est-metric">
+                  <span class="est-label">CO₂e avoided</span>
+                  <strong id="est-co2" class="est-value">9.9 t</strong>
+                </div>
+                <div class="est-metric">
+                  <span class="est-label">Water saved</span>
+                  <strong id="est-water" class="est-value">8.1M L</strong>
+                </div>
+                <div class="est-metric est-metric-accent">
+                  <span class="est-label">Est. value saved</span>
+                  <strong id="est-savings" class="est-value">$49,400</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================== WORKFLOW: PREDICT -> PREVENT -> RESCUE ======================== -->
+      <section class="section workflow-section" id="workflow" aria-labelledby="workflow-heading">
+        <div class="container">
+          <div class="section-header reveal">
+            <p class="eyebrow">How RescuePlate AI works</p>
+            <h2 id="workflow-heading" class="section-title">
+              Predict. Prevent. Rescue.
+            </h2>
+            <p class="section-subtitle">
+              Most platforms only show up after food is already boxed at midnight. We intervene
+              across the entire day — turning guesswork into calm, measurable impact.
+            </p>
+          </div>
+
+          <!-- Connected 3-Stage Stepper Tabs -->
+          <div
+            class="workflow-stepper reveal"
+            role="tablist"
+            aria-label="Predict, Prevent, and Rescue workflow stages"
+          >
+            <button
+              type="button"
+              role="tab"
+              id="tab-predict"
+              class="step-tab is-active"
+              aria-selected="true"
+              aria-controls="panel-predict"
+              data-step="predict"
+            >
+              <span class="step-num">01</span>
+              <span class="step-copy">
+                <span class="step-name">Predict</span>
+                <span class="step-brief">Spot surplus 6–12 hrs early</span>
+              </span>
+            </button>
+
+            <span class="step-arrow" aria-hidden="true">→</span>
+
+            <button
+              type="button"
+              role="tab"
+              id="tab-prevent"
+              class="step-tab"
+              aria-selected="false"
+              aria-controls="panel-prevent"
+              tabindex="-1"
+              data-step="prevent"
+            >
+              <span class="step-num">02</span>
+              <span class="step-copy">
+                <span class="step-name">Prevent</span>
+                <span class="step-brief">Right-size prep &amp; smart bundles</span>
+              </span>
+            </button>
+
+            <span class="step-arrow" aria-hidden="true">→</span>
+
+            <button
+              type="button"
+              role="tab"
+              id="tab-rescue"
+              class="step-tab"
+              aria-selected="false"
+              aria-controls="panel-rescue"
+              tabindex="-1"
+              data-step="rescue"
+            >
+              <span class="step-num">03</span>
+              <span class="step-copy">
+                <span class="step-name">Rescue</span>
+                <span class="step-brief">Match shelters &amp; couriers fast</span>
+              </span>
+            </button>
+          </div>
+
+          <!-- Stage Panels -->
+          <div class="workflow-panels reveal">
+            <!-- PREDICT -->
+            <div
+              role="tabpanel"
+              id="panel-predict"
+              aria-labelledby="tab-predict"
+              class="workflow-panel is-active"
+            >
+              <div class="workflow-panel-copy">
+                <span class="stage-badge">Stage 01 · Morning Prep Intelligence</span>
+                <h3>Know what will be left over before the oven even preheats.</h3>
+                <p>
+                  RescuePlate connects quietly to your POS, booking calendar, local weather, and
+                  neighborhood events to forecast demand per dish — flagging high-risk surplus
+                  items before ingredients are wasted.
+                </p>
+                <ul class="check-list">
+                  <li>Dish-level surplus alerts sent directly to chefs at 10 AM and 4 PM</li>
+                  <li>Weather, holiday, and foot-traffic signals woven in automatically</li>
+                  <li>Zero manual spreadsheets — integrates with Square, Toast &amp; Lightspeed</li>
+                </ul>
+                <div class="stage-actions">
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    data-open-modal="demo-modal"
+                    data-demo-step="0"
+                  >
+                    See forecasting in action
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-text"
+                    data-next-step="prevent"
+                  >
+                    Next: Prevent →
+                  </button>
+                </div>
+              </div>
+
+              <div class="workflow-panel-media">
+                <div class="media-frame">
+                  <img
+                    src="./assets/predict-kitchen.jpg"
+                    alt="Chef preparing fresh vegetables on a green cutting board in a warm modern restaurant kitchen"
+                    width="1200"
+                    height="675"
+                    loading="lazy"
+                  />
+                  <div class="media-overlay-card">
+                    <div class="overlay-head">
+                      <span class="mono-label">SURPLUS RISK · FRIDAY PM</span>
+                      <span class="risk-pill">Rain advisory −14% walk-ins</span>
+                    </div>
+                    <svg class="mini-sparkline" viewBox="0 0 280 78" fill="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#3E8A61" stop-opacity="0.28" />
+                          <stop offset="100%" stop-color="#3E8A61" stop-opacity="0" />
+                        </linearGradient>
+                      </defs>
+                      <path
+                        d="M8 60 C 48 56, 72 30, 108 34 S 164 16, 200 22 S 244 48, 272 52 L 272 74 L 8 74 Z"
+                        fill="url(#sparkGrad)"
+                      />
+                      <path
+                        d="M8 60 C 48 56, 72 30, 108 34 S 164 16, 200 22 S 244 48, 272 52"
+                        stroke="#1E5B42"
+                        stroke-width="2.5"
+                        stroke-linecap="round"
+                      />
+                      <path
+                        d="M8 62 C 50 58, 76 42, 112 46 S 166 28, 202 36 S 242 54, 272 56"
+                        stroke="#C26D3A"
+                        stroke-width="1.8"
+                        stroke-dasharray="4 4"
+                        stroke-linecap="round"
+                      />
+                      <circle cx="200" cy="22" r="4.5" fill="#153226" stroke="#FAF7F0" stroke-width="2" />
+                    </svg>
+                    <div class="overlay-legend">
+                      <span><i class="dot-emerald"></i> Predicted covers (164)</span>
+                      <span><i class="dot-ochre"></i> Suggested prep (142)</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- PREVENT -->
+            <div
+              role="tabpanel"
+              id="panel-prevent"
+              aria-labelledby="tab-prevent"
+              class="workflow-panel"
+              hidden
+            >
+              <div class="workflow-panel-copy">
+                <span class="stage-badge">Stage 02 · Smart Prevention Engine</span>
+                <h3>Trim over-prep and move fresh plates before the clock runs out.</h3>
+                <p>
+                  When a surplus spike is likely, RescuePlate recommends gentle batch adjustments,
+                  cross-utilization specials, and timed neighborhood rescue bundles that recover
+                  margin while keeping food out of the bin.
+                </p>
+                <ul class="check-list">
+                  <li>One-tap prep quantity nudges tailored for sous-chefs and bakers</li>
+                  <li>Auto-published "Golden Hour" rescue bags for nearby conscious diners</li>
+                  <li>Real-time food cost recovery tracking across every menu category</li>
+                </ul>
+                <div class="stage-actions">
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    data-open-modal="demo-modal"
+                    data-demo-step="1"
+                  >
+                    Preview smart nudges
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-text"
+                    data-next-step="rescue"
+                  >
+                    Next: Rescue →
+                  </button>
+                </div>
+              </div>
+
+              <div class="workflow-panel-media">
+                <div class="media-frame">
+                  <img
+                    src="./assets/prevent-harvest.jpg"
+                    alt="Vibrant harvest bowl filled with leafy greens, heirloom tomatoes, radishes, carrots, and sliced avocado"
+                    width="1200"
+                    height="900"
+                    loading="lazy"
+                  />
+                  <div class="media-overlay-card">
+                    <div class="overlay-head">
+                      <span class="mono-label">SMART ACTION · 3:15 PM</span>
+                      <span class="status-chip-soft">Saves $240 tonight</span>
+                    </div>
+                    <div class="nudge-row">
+                      <div>
+                        <strong>Harvest Grain Bowl Bundle</strong>
+                        <p class="nudge-sub">12 projected portions · Release at 40% off after 7:30 PM</p>
+                      </div>
+                      <span class="nudge-badge">Active</span>
+                    </div>
+                    <div class="nudge-metrics">
+                      <span>−28% prep waste</span>
+                      <span>89% sell-through rate</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- RESCUE -->
+            <div
+              role="tabpanel"
+              id="panel-rescue"
+              aria-labelledby="tab-rescue"
+              class="workflow-panel"
+              hidden
+            >
+              <div class="workflow-panel-copy">
+                <span class="stage-badge">Stage 03 · Dignified Community Rescue</span>
+                <h3>Fresh meals matched with nearby shelters in minutes, not hours.</h3>
+                <p>
+                  Remaining safe surplus is broadcast automatically to verified shelters, food
+                  pantries, and community kitchens matching dietary needs and cold-storage
+                  capacity — then picked up by background-checked volunteer couriers.
+                </p>
+                <ul class="check-list">
+                  <li>Temperature-logged handoffs built for full food safety confidence</li>
+                  <li>Smart multi-stop routing keeps pickup windows under 15 minutes</li>
+                  <li>Instant automated donation receipts and monthly ESG impact cards</li>
+                </ul>
+                <div class="stage-actions">
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    data-open-modal="demo-modal"
+                    data-demo-step="2"
+                  >
+                    Watch rescue routing
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-text"
+                    data-next-step="predict"
+                  >
+                    Back to Predict ↺
+                  </button>
+                </div>
+              </div>
+
+              <div class="workflow-panel-media">
+                <div class="media-frame">
+                  <img
+                    src="./assets/community-table.jpg"
+                    alt="Community volunteers passing fresh crates of rescued produce during a neighborhood food distribution"
+                    width="1200"
+                    height="800"
+                    loading="lazy"
+                    style="object-position: center 20%;"
+                  />
+                  <div class="media-overlay-card">
+                    <div class="overlay-head">
+                      <span class="mono-label">DISPATCH #RP-4812</span>
+                      <span class="status-chip-soft">Temp verified 3.8°C</span>
+                    </div>
+                    <div class="dispatch-stops">
+                      <div class="dispatch-stop">
+                        <span class="stop-dot filled"></span>
+                        <span><strong>GreenTable Bakery</strong> · 18 loaves &amp; 24 meals</span>
+                      </div>
+                      <div class="dispatch-line" aria-hidden="true"></div>
+                      <div class="dispatch-stop">
+                        <span class="stop-dot ring"></span>
+                        <span><strong>St. Jude Family Pantry</strong> · Confirmed · 1.4 mi</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- At-a-glance flow summary -->
+          <div class="flow-pillars reveal" aria-label="Workflow summary metrics">
+            <div class="pillar-item">
+              <span class="pillar-step">01 · Predict</span>
+              <strong>Forecast before prep</strong>
+              <p>Spot dish-level surplus 6–12 hours ahead with 94% accuracy.</p>
+            </div>
+            <div class="pillar-connector" aria-hidden="true">→</div>
+            <div class="pillar-item">
+              <span class="pillar-step">02 · Prevent</span>
+              <strong>Recover food value</strong>
+              <p>Right-size batches and launch Golden Hour diner bundles automatically.</p>
+            </div>
+            <div class="pillar-connector" aria-hidden="true">→</div>
+            <div class="pillar-item">
+              <span class="pillar-step">03 · Rescue</span>
+              <strong>Feed neighbors fast</strong>
+              <p>Safe, verified shelter delivery in an average of 14 minutes.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================== PLATFORM FEATURES BENTO ======================== -->
+      <section class="section platform-section" id="platform" aria-labelledby="platform-heading">
+        <div class="container">
+          <div class="section-header header-split reveal">
+            <div>
+              <p class="eyebrow">The RescuePlate platform</p>
+              <h2 id="platform-heading" class="section-title">
+                Thoughtful intelligence built for busy kitchens.
+              </h2>
+            </div>
+            <p class="section-subtitle">
+              Designed to run softly in the background — no clunky hardware, no extra clipboards,
+              just clear actions your whole team trusts.
+            </p>
+          </div>
+
+          <div class="bento-grid">
+            <!-- Large interactive forecast card -->
+            <article class="bento-card bento-span-7 bento-cream reveal">
+              <div class="bento-top">
+                <span class="feature-tag">AI Surplus Forecasting</span>
+                <div class="mini-segmented" role="group" aria-label="Kitchen forecast profile">
+                  <button type="button" class="seg-btn is-active" data-profile="bistro">Bistro</button>
+                  <button type="button" class="seg-btn" data-profile="bakery">Bakery</button>
+                  <button type="button" class="seg-btn" data-profile="buffet">Buffet</button>
+                </div>
+              </div>
+              <h3 class="bento-title">Anticipate quiet shifts before you prep.</h3>
+              <p class="bento-desc" id="forecast-desc">
+                Learns seating rhythms, weather dips, and neighborhood events to protect dinner
+                margins — cutting bistro over-prep by an average of <strong>36%</strong>.
+              </p>
+
+              <div class="bento-chart-wrap" aria-label="Weekly predicted versus actual demand chart">
+                <div class="bento-chart" id="forecast-bars">
+                  <!-- Populated & updated via JS -->
+                </div>
+                <div class="chart-caption">
+                  <span id="forecast-stat">Avg. weekly waste cut: <strong>42 kg</strong></span>
+                  <span class="chart-keys">
+                    <span><i class="key-pred"></i> Predicted</span>
+                    <span><i class="key-act"></i> Actual</span>
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            <!-- Photo spotlight card -->
+            <article class="bento-card bento-span-5 bento-photo reveal reveal-delay-1">
+              <img
+                src="./assets/prevent-harvest.jpg"
+                alt="Fresh seasonal harvest salad bowl with heirloom tomatoes and greens"
+                width="1200"
+                height="900"
+                loading="lazy"
+              />
+              <div class="bento-photo-scrim" aria-hidden="true"></div>
+              <div class="bento-photo-content">
+                <span class="feature-tag tag-glass">Zero-Waste Menu Nudges</span>
+                <h3 class="bento-title title-light">Turn surplus ingredients into chef specials.</h3>
+                <p class="bento-desc desc-light">
+                  Automatic pairings suggest high-margin bowls, soups, and Golden Hour rescue bags
+                  before freshness peaks.
+                </p>
+              </div>
+            </article>
+
+            <!-- Deep forest green routing card -->
+            <article class="bento-card bento-span-5 bento-forest reveal">
+              <span class="feature-tag tag-forest">Instant Cold-Chain Routing</span>
+              <h3 class="bento-title title-light">From kitchen door to community table in 14 minutes.</h3>
+              <p class="bento-desc desc-light">
+                Batch routing pairs multi-stop pickups with volunteer couriers carrying insulated
+                bags, preserving taste and temperature.
+              </p>
+              <div class="route-visual" aria-hidden="true">
+                <svg viewBox="0 0 320 110" fill="none">
+                  <path
+                    d="M28 76 C 85 24, 155 96, 212 42 S 268 48, 294 34"
+                    stroke="#8BC39C"
+                    stroke-width="2.5"
+                    stroke-dasharray="6 6"
+                    class="animated-route"
+                  />
+                  <circle cx="28" cy="76" r="7" fill="#FAF7F0" />
+                  <circle cx="28" cy="76" r="13" stroke="#8BC39C" stroke-opacity="0.4" />
+                  <circle cx="162" cy="64" r="5" fill="#E8B87D" />
+                  <circle cx="294" cy="34" r="8" fill="#8BC39C" />
+                  <circle cx="294" cy="34" r="15" stroke="#FAF7F0" stroke-opacity="0.3" />
+                </svg>
+                <div class="route-labels">
+                  <span>Kitchen pickup</span>
+                  <span>Mid-stop</span>
+                  <span>Shelter drop-off</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- Shelter matching card -->
+            <article class="bento-card bento-span-7 bento-sage reveal reveal-delay-1">
+              <span class="feature-tag tag-sage">Hyper-Local Shelter Matching</span>
+              <h3 class="bento-title">Right meals, right dietary tags, right fridge space.</h3>
+              <p class="bento-desc">
+                No more overwhelmed pantries turning food away. Our matching engine checks real-time
+                refrigerator capacity, allergen profiles, and volunteer windows automatically.
+              </p>
+              <div class="match-pills" aria-label="Example shelter matching tags">
+                <span class="match-chip">Vegetarian · 40 trays</span>
+                <span class="match-chip">Halal verified</span>
+                <span class="match-chip">Cold storage ready</span>
+                <span class="match-chip">Nut-free certified</span>
+                <span class="match-chip">Pickup window: 7:30–8:15 PM</span>
+              </div>
+            </article>
+
+            <!-- Safety & traceability -->
+            <article class="bento-card bento-span-6 bento-cream reveal">
+              <div class="icon-circle" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M12 3 5 6v5.5c0 4.5 3 8.5 7 9.5 4-1 7-5 7-9.5V6l-7-3Z"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="m9 12 2.2 2.2L15.5 10"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </div>
+              <h3 class="bento-title">Automated safety &amp; liability logs</h3>
+              <p class="bento-desc">
+                Every handoff captures timestamps, photo verification, and temperature checks —
+                aligned with Good Samaritan food donation protections so teams donate confidently.
+              </p>
+            </article>
+
+            <!-- Live ESG & tax receipts -->
+            <article class="bento-card bento-span-6 bento-sand reveal reveal-delay-1">
+              <div class="icon-circle" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M7 4h7l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M9 13h6M9 17h4M14 4v4h4"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </div>
+              <h3 class="bento-title">Live ESG &amp; tax-deductible receipts</h3>
+              <p class="bento-desc">
+                Receive audit-ready monthly PDF summaries with exact meal weights, avoided CO₂e,
+                and itemized charitable deduction values for your finance and sustainability teams.
+              </p>
+              <button
+                type="button"
+                class="btn btn-text"
+                data-open-modal="report-modal"
+              >
+                Preview sample impact report →
+              </button>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================== ROLE SELECTION ======================== -->
+      <section class="section roles-section" id="roles" aria-labelledby="roles-heading">
+        <div class="container">
+          <div class="section-header centered reveal">
+            <p class="eyebrow">Choose your role</p>
+            <h2 id="roles-heading" class="section-title">
+              Built for every hand in the food chain.
+            </h2>
+            <p class="section-subtitle">
+              Select how you'd like to join RescuePlate AI to see tailored tools, outcomes, and a
+              guided setup built around your day.
+            </p>
+          </div>
+
+          <div class="role-grid reveal" role="tablist" aria-label="RescuePlate AI user roles">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="role-spotlight"
+              class="role-card is-active"
+              data-role="restaurant"
+            >
+              <span class="role-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M4 17h16M6 17a6 6 0 0 1 12 0M12 7v2M9.5 6.5l1 2M14.5 6.5l-1 2"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <strong class="role-title">Restaurants &amp; Bakeries</strong>
+              <span class="role-meta">Cut waste costs up to 38%</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="role-spotlight"
+              class="role-card"
+              data-role="shelter"
+            >
+              <span class="role-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8.5Z"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M12 16s-3-1.8-3-3.7c0-1 .8-1.8 1.8-1.8.6 0 1 .3 1.2.7.2-.4.6-.7 1.2-.7 1 0 1.8.8 1.8 1.8 0 1.9-3 3.7-3 3.7Z"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <strong class="role-title">Shelters &amp; NGOs</strong>
+              <span class="role-meta">Free forever · Reliable supply</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="role-spotlight"
+              class="role-card"
+              data-role="courier"
+            >
+              <span class="role-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <circle cx="7" cy="17" r="2.8" stroke="currentColor" stroke-width="1.8" />
+                  <circle cx="17.5" cy="17" r="2.8" stroke="currentColor" stroke-width="1.8" />
+                  <path
+                    d="M9.8 17h4.9M7 14l2.8-6h4.2l3.5 6M14 8l1-2h2"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <strong class="role-title">Volunteer Couriers</strong>
+              <span class="role-meta">Flexible 15-min rescue runs</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="role-spotlight"
+              class="role-card"
+              data-role="diner"
+            >
+              <span class="role-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M6 9h12l-1.2 10H7.2L6 9Z"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M9 9V7a3 3 0 0 1 6 0v2"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </span>
+              <strong class="role-title">Conscious Diners</strong>
+              <span class="role-meta">Artisan surplus up to 60% off</span>
+            </button>
+          </div>
+
+          <!-- Dynamic Role Spotlight Card -->
+          <div
+            class="role-spotlight reveal"
+            id="role-spotlight"
+            role="tabpanel"
+            aria-live="polite"
+          >
+            <div class="spotlight-copy">
+              <span class="feature-tag" id="role-eyebrow">For Restaurants &amp; Bakeries</span>
+              <h3 id="role-headline">Turn unpredictable dinner rushes into lower food costs and lasting goodwill.</h3>
+              <p id="role-summary">
+                Connect your POS in under 10 minutes. RescuePlate AI watches demand signals,
+                alerts your kitchen to excess prep early, sells Golden Hour bundles, and arranges
+                tax-deductible shelter pickups automatically.
+              </p>
+              <ul class="check-list" id="role-benefits">
+                <li>Forecast dish-level surplus with 94% accuracy before prep begins</li>
+                <li>Recover lost revenue via Golden Hour bundles with zero commission friction</li>
+                <li>Automated tax receipts and monthly ESG impact cards sent to your inbox</li>
+              </ul>
+              <div class="spotlight-actions">
+                <button
+                  type="button"
+                  class="btn btn-primary btn-lg"
+                  id="role-cta-btn"
+                  data-open-modal="onboarding-modal"
+                  data-role-preset="restaurant"
+                >
+                  Continue as Restaurant
+                  <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M4.5 10h11m0 0-4.2-4.2M15.5 10l-4.2 4.2"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-lg"
+                  data-open-modal="walkthrough-modal"
+                >
+                  Schedule a walkthrough
+                </button>
+              </div>
+            </div>
+
+            <div class="spotlight-card">
+              <div class="spotlight-card-head">
+                <span class="mono-label" id="role-snap-label">KITCHEN SNAPSHOT · THIS MONTH</span>
+                <span class="status-chip-soft" id="role-snap-badge">38% waste drop</span>
+              </div>
+              <div class="spotlight-kpis" id="role-kpis">
+                <div class="s-kpi">
+                  <strong id="role-kpi-1-val">$4,280</strong>
+                  <span id="role-kpi-1-lbl">Margin &amp; tax value saved</span>
+                </div>
+                <div class="s-kpi">
+                  <strong id="role-kpi-2-val">612</strong>
+                  <span id="role-kpi-2-lbl">Fresh meals rescued</span>
+                </div>
+                <div class="s-kpi">
+                  <strong id="role-kpi-3-val">4 min</strong>
+                  <span id="role-kpi-3-lbl">Daily staff time</span>
+                </div>
+              </div>
+              <blockquote class="spotlight-mini-quote" id="role-mini-quote">
+                “It paid for itself in the first two weeks — and our cooks finally feel proud of
+                where extra loaves go at night.”
+              </blockquote>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================== VOICES / STORIES ======================== -->
+      <section class="section stories-section" id="stories" aria-labelledby="stories-heading">
+        <div class="container">
+          <div class="section-header header-split reveal">
+            <div>
+              <p class="eyebrow">Voices from the table</p>
+              <h2 id="stories-heading" class="section-title">
+                Real kitchens. Dignified impact.
+              </h2>
+            </div>
+            <p class="section-subtitle">
+              From neighborhood sourdough bakers to citywide community shelters, hear how teams use
+              RescuePlate AI every evening.
+            </p>
+          </div>
+
+          <div class="stories-grid">
+            <article class="story-card story-cream reveal">
+              <div class="story-impact-pill">Saved $4,200 / month</div>
+              <p class="story-quote">
+                “The morning prep alerts alone transformed how we bake. And whatever loaves are
+                still warm at closing reach families two blocks away in ten minutes.”
+              </p>
+              <footer class="story-author">
+                <span class="avatar av-1" aria-hidden="true">MK</span>
+                <div>
+                  <strong>Maya Krishnan</strong>
+                  <span>Co-Founder, Hearth &amp; Grain Bakery</span>
+                </div>
+              </footer>
+            </article>
+
+            <article class="story-card story-sage reveal reveal-delay-1">
+              <div class="story-impact-pill">180+ neighbors served weekly</div>
+              <p class="story-quote">
+                “Before RescuePlate, donations arrived unpredictably at midnight. Now we know
+                exact quantities, dietary tags, and arrival times by late afternoon.”
+              </p>
+              <footer class="story-author">
+                <span class="avatar av-2" aria-hidden="true">DO</span>
+                <div>
+                  <strong>David Okafor</strong>
+                  <span>Director, Meadowbrook Community Shelter</span>
+                </div>
+              </footer>
+            </article>
+
+            <article class="story-card story-sand reveal reveal-delay-2">
+              <div class="story-impact-pill">48 rescue runs completed</div>
+              <p class="story-quote">
+                “On my bike commute home I pick up warm soup trays from a bistro and drop them off
+                six minutes away. It’s the most fulfilling part of my week.”
+              </p>
+              <footer class="story-author">
+                <span class="avatar av-3" aria-hidden="true">EM</span>
+                <div>
+                  <strong>Elena Morales</strong>
+                  <span>Volunteer Courier, Portland</span>
+                </div>
+              </footer>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================== FAQ ======================== -->
+      <section class="section faq-section" id="faq" aria-labelledby="faq-heading">
+        <div class="container faq-grid">
+          <div class="faq-intro reveal">
+            <p class="eyebrow">Good to know</p>
+            <h2 id="faq-heading" class="section-title">Questions, answered plainly.</h2>
+            <p class="section-subtitle">
+              Thinking about launching RescuePlate AI across a single café, campus dining hall, or
+              community shelter? We’re happy to walk through your setup.
+            </p>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-open-modal="walkthrough-modal"
+            >
+              Talk to our team
+            </button>
+          </div>
+
+          <div class="faq-list reveal reveal-delay-1">
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="true"
+                aria-controls="faq-a1"
+              >
+                <span>How does food safety and donation liability work?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </button>
+              <div class="faq-answer" id="faq-a1">
+                <p>
+                  Every handoff is timestamped with temperature checks and insulated cold-chain
+                  guidelines. Our workflows align with Good Samaritan food donation protections so
+                  participating kitchens donate safely and with complete digital traceability.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-a2"
+              >
+                <span>How long does setup take for a restaurant or bakery?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </button>
+              <div class="faq-answer" id="faq-a2" hidden>
+                <p>
+                  Most kitchens connect their POS (Toast, Square, Lightspeed, or Clover) and set
+                  preferred pickup windows in under 15 minutes. No extra hardware or kitchen
+                  re-training is required.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-a3"
+              >
+                <span>Is RescuePlate AI free for shelters and NGOs?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </button>
+              <div class="faq-answer" id="faq-a3" hidden>
+                <p>
+                  Yes — shelters, food pantries, and nonprofit community kitchens use RescuePlate
+                  AI completely free forever, including dietary matching, volunteer dispatch, and
+                  automated receiving logs.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-a4"
+              >
+                <span>How accurate is the AI surplus forecast?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </button>
+              <div class="faq-answer" id="faq-a4" hidden>
+                <p>
+                  Within three weeks of learning your historical sales, weather sensitivity, and
+                  day-of-week curves, RescuePlate AI averages 94% forecast accuracy at the dish
+                  and shift level — and continues improving automatically.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-a5"
+              >
+                <span>Can diners and volunteers join even if our city is small?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </button>
+              <div class="faq-answer" id="faq-a5" hidden>
+                <p>
+                  Absolutely. We launch neighborhood hubs wherever 3 or more kitchens and a local
+                  pantry express interest. Sign up to join an active city or put your neighborhood
+                  next on our rollout list.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================== CLOSING CTA ======================== -->
+      <section class="section cta-section" id="cta" aria-labelledby="cta-heading">
+        <div class="container">
+          <div class="cta-banner reveal">
+            <div class="cta-glow" aria-hidden="true"></div>
+            <div class="cta-content">
+              <p class="eyebrow eyebrow-light">Join the movement</p>
+              <h2 id="cta-heading" class="cta-title">
+                Turn tomorrow’s surplus into <em>tonight’s meal.</em>
+              </h2>
+              <p class="cta-subtitle">
+                Start free in minutes. Whether you run a busy kitchen, coordinate a local shelter,
+                or have 15 minutes to carry warm food down the block — there’s a place for you at
+                the table.
+              </p>
+
+              <form class="cta-form" id="cta-form" novalidate>
+                <label class="sr-only" for="cta-email">Work or personal email</label>
+                <input
+                  type="email"
+                  id="cta-email"
+                  name="email"
+                  placeholder="Enter your email address"
+                  autocomplete="email"
+                  required
+                />
+                <button type="submit" class="btn btn-cream btn-lg">
+                  Start rescuing free
+                </button>
+              </form>
+              <p class="cta-form-feedback" id="cta-feedback" aria-live="polite"></p>
+
+              <div class="cta-meta">
+                <span>No credit card required</span>
+                <span aria-hidden="true">·</span>
+                <span>Free forever for NGOs</span>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  class="cta-link-btn"
+                  data-open-modal="walkthrough-modal"
+                >
+                  Book a 15-min walkthrough
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ======================== FOOTER ======================== -->
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand-col">
+            <a href="#top" class="brand" aria-label="RescuePlate AI Home">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <rect width="36" height="36" rx="11" fill="#153226" />
+                  <circle cx="18" cy="19.5" r="8.5" stroke="#FAF7F0" stroke-width="2" />
+                  <path
+                    d="M18 9.2c4.1.6 7 3.3 7.3 7.3-4.1-.3-7-3-7.3-7.3Z"
+                    fill="#8BC39C"
+                  />
+                  <path
+                    d="M14 19.6c1.8 2.4 4.2 3.6 7.5 2.6"
+                    stroke="#FAF7F0"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </span>
+              <span class="brand-text">
+                <strong>RescuePlate</strong><span class="brand-ai">AI</span>
+              </span>
+            </a>
+            <p class="footer-mission">
+              A social-impact intelligence network helping kitchens waste less, communities eat
+              better, and every good meal find its second chance.
+            </p>
+            <div class="footer-badge">Certified Public Benefit Initiative</div>
+          </div>
+
+          <div class="footer-col">
+            <h3>Platform</h3>
+            <ul>
+              <li><a href="#workflow">Predict → Prevent → Rescue</a></li>
+              <li><a href="#platform">AI Surplus Forecasting</a></li>
+              <li><a href="#impact">Impact Calculator</a></li>
+              <li>
+                <button type="button" class="footer-link-btn" data-open-modal="report-modal">
+                  ESG &amp; Tax Reports
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h3>Community</h3>
+            <ul>
+              <li><a href="#roles" data-select-role="restaurant">Restaurants &amp; Bakeries</a></li>
+              <li><a href="#roles" data-select-role="shelter">Shelters &amp; NGOs</a></li>
+              <li><a href="#roles" data-select-role="courier">Volunteer Couriers</a></li>
+              <li><a href="#roles" data-select-role="diner">Conscious Diners</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h3>Field Notes</h3>
+            <p class="footer-newsletter-text">
+              Monthly stories, kitchen playbooks, and city rescue milestones. No clutter.
+            </p>
+            <form class="footer-form" id="footer-form" novalidate>
+              <label class="sr-only" for="footer-email">Email for monthly field notes</label>
+              <input
+                type="email"
+                id="footer-email"
+                placeholder="you@kitchen.org"
+                autocomplete="email"
+                required
+              />
+              <button type="submit" class="btn btn-primary btn-sm">Join</button>
+            </form>
+            <button
+              type="button"
+              class="footer-link-btn footer-contact-link"
+              data-open-modal="walkthrough-modal"
+            >
+              Contact partnerships →
+            </button>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <p>© 2026 RescuePlate AI. Crafted for zero-waste neighborhoods.</p>
+          <div class="footer-legal">
+            <button type="button" class="footer-link-btn" data-info-modal="privacy">Privacy</button>
+            <button type="button" class="footer-link-btn" data-info-modal="terms">Terms</button>
+            <button type="button" class="footer-link-btn" data-info-modal="safety">
+              Food Safety Charter
+            </button>
+            <button type="button" class="footer-link-btn" data-info-modal="accessibility">
+              Accessibility
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <!-- ======================== MODALS ======================== -->
+
+    <!-- 1. Onboarding / Get Started Modal -->
+    <div
+      class="modal-backdrop"
+      id="onboarding-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="onboarding-title"
+      hidden
+    >
+      <div class="modal-card">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close dialog">
+          ×
+        </button>
+        <p class="eyebrow">Create your free account</p>
+        <h2 id="onboarding-title" class="modal-title">Start rescuing with RescuePlate AI</h2>
+        <p class="modal-desc">
+          Tell us how you’d like to participate and we’ll tailor your workspace right away.
+        </p>
+
+        <form id="onboarding-form" class="modal-form" novalidate>
+          <div class="field">
+            <label for="onboard-role">Your role</label>
+            <select id="onboard-role" name="role">
+              <option value="restaurant">Restaurant / Bakery / Café</option>
+              <option value="shelter">Shelter / Food Pantry / NGO</option>
+              <option value="courier">Volunteer Courier</option>
+              <option value="diner">Conscious Diner</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="onboard-name">Full name</label>
+              <input
+                type="text"
+                id="onboard-name"
+                name="name"
+                placeholder="Maya Krishnan"
+                autocomplete="name"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="onboard-city">City</label>
+              <input
+                type="text"
+                id="onboard-city"
+                name="city"
+                placeholder="Portland"
+                required
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label for="onboard-email">Email address</label>
+            <input
+              type="email"
+              id="onboard-email"
+              name="email"
+              placeholder="maya@hearthandgrain.com"
+              autocomplete="email"
+              required
+            />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-lg">
+            Create free workspace
+          </button>
+          <p class="modal-foot-note">
+            Already have an account?
+            <button type="button" class="inline-switch" data-switch-modal="signin-modal">
+              Sign in
+            </button>
+          </p>
+        </form>
+      </div>
+    </div>
+
+    <!-- 2. Sign In Modal -->
+    <div
+      class="modal-backdrop"
+      id="signin-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="signin-title"
+      hidden
+    >
+      <div class="modal-card modal-card-sm">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close dialog">
+          ×
+        </button>
+        <p class="eyebrow">Welcome back</p>
+        <h2 id="signin-title" class="modal-title">Sign in to RescuePlate</h2>
+        <form id="signin-form" class="modal-form" novalidate>
+          <div class="field">
+            <label for="signin-email">Email address</label>
+            <input
+              type="email"
+              id="signin-email"
+              placeholder="you@organization.org"
+              autocomplete="email"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="signin-password">Password</label>
+            <input
+              type="password"
+              id="signin-password"
+              placeholder="••••••••"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-lg">Sign in</button>
+          <p class="modal-foot-note">
+            New to RescuePlate AI?
+            <button type="button" class="inline-switch" data-switch-modal="onboarding-modal">
+              Create free account
+            </button>
+          </p>
+        </form>
+      </div>
+    </div>
+
+    <!-- 3. Interactive 2-Minute Demo Tour Modal -->
+    <div
+      class="modal-backdrop"
+      id="demo-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="demo-title"
+      hidden
+    >
+      <div class="modal-card modal-card-lg">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close dialog">
+          ×
+        </button>
+        <div class="demo-header">
+          <div>
+            <p class="eyebrow">Interactive product tour</p>
+            <h2 id="demo-title" class="modal-title">How a single Tuesday unfolds</h2>
+          </div>
+          <span class="mono-label" id="demo-counter">Step 1 of 3</span>
+        </div>
+
+        <div class="demo-stage" id="demo-stage">
+          <div class="demo-visual">
+            <img
+              id="demo-image"
+              src="./assets/predict-kitchen.jpg"
+              alt="RescuePlate AI interactive workflow preview"
+            />
+            <span class="demo-time-pill" id="demo-time">10:00 AM · Morning Forecast</span>
+          </div>
+          <div class="demo-copy">
+            <h3 id="demo-step-title">Predict surplus hours before close</h3>
+            <p id="demo-step-desc">
+              A rain forecast softens evening patio demand by 14%. RescuePlate flags 18 kg of
+              projected sourdough and soup surplus so the kitchen adjusts batch prep calmly.
+            </p>
+            <div class="demo-stat-box">
+              <strong id="demo-metric-val">94.2% forecast confidence</strong>
+              <span id="demo-metric-lbl">Synced automatically with POS &amp; local weather</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-controls">
+          <div class="demo-dots" role="tablist" aria-label="Demo steps">
+            <button type="button" class="demo-dot is-active" data-demo-dot="0" aria-label="Step 1: Predict"></button>
+            <button type="button" class="demo-dot" data-demo-dot="1" aria-label="Step 2: Prevent"></button>
+            <button type="button" class="demo-dot" data-demo-dot="2" aria-label="Step 3: Rescue"></button>
+          </div>
+          <div class="demo-nav-btns">
+            <button type="button" class="btn btn-secondary btn-sm" id="demo-prev">Previous</button>
+            <button type="button" class="btn btn-primary btn-sm" id="demo-next">Next step</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Walkthrough / Contact Modal -->
+    <div
+      class="modal-backdrop"
+      id="walkthrough-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="walkthrough-title"
+      hidden
+    >
+      <div class="modal-card">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close dialog">
+          ×
+        </button>
+        <p class="eyebrow">Live walkthrough</p>
+        <h2 id="walkthrough-title" class="modal-title">Book a 15-minute intro</h2>
+        <p class="modal-desc">
+          Our hospitality and community team will show how RescuePlate AI fits your kitchen or
+          shelter schedule — zero sales pressure.
+        </p>
+        <form id="walkthrough-form" class="modal-form" novalidate>
+          <div class="field-row">
+            <div class="field">
+              <label for="wt-name">Your name</label>
+              <input type="text" id="wt-name" placeholder="David Okafor" required />
+            </div>
+            <div class="field">
+              <label for="wt-org">Organization</label>
+              <input type="text" id="wt-org" placeholder="Meadowbrook Shelter" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="wt-email">Email address</label>
+            <input type="email" id="wt-email" placeholder="david@meadowbrook.org" required />
+          </div>
+          <div class="field">
+            <label for="wt-note">What would you like to explore?</label>
+            <textarea
+              id="wt-note"
+              rows="3"
+              placeholder="Tell us about your weekly meal volume or neighborhood..."
+            ></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-lg">
+            Request walkthrough
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- 5. Sample ESG & Tax Report Preview Modal -->
+    <div
+      class="modal-backdrop"
+      id="report-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="report-title"
+      hidden
+    >
+      <div class="modal-card">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close dialog">
+          ×
+        </button>
+        <p class="eyebrow">Sample monthly statement</p>
+        <h2 id="report-title" class="modal-title">ESG Impact &amp; Donation Receipt</h2>
+        <div class="sample-receipt">
+          <div class="receipt-row receipt-head">
+            <strong>Hearth &amp; Grain Bakery</strong>
+            <span class="mono-label">NOVEMBER 2026</span>
+          </div>
+          <div class="receipt-grid">
+            <div><span>Total Meals Rescued</span><strong>612 meals</strong></div>
+            <div><span>Surplus Diverted</span><strong>348.5 kg</strong></div>
+            <div><span>CO₂e Avoided</span><strong>465 kg</strong></div>
+            <div><span>Tax-Deductible Value</span><strong>$2,326.00</strong></div>
+          </div>
+          <div class="receipt-foot">
+            Verified recipient: Meadowbrook Community Shelter (501(c)(3)) · All handoffs temp-logged
+          </div>
+        </div>
+        <div class="spotlight-actions">
+          <button type="button" class="btn btn-primary" id="download-sample-btn">
+            Download sample summary
+          </button>
+          <button type="button" class="btn btn-secondary" data-close-modal>Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Legal / Charter Info Modal -->
+    <div
+      class="modal-backdrop"
+      id="info-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="info-title"
+      hidden
+    >
+      <div class="modal-card modal-card-sm">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close dialog">
+          ×
+        </button>
+        <p class="eyebrow">RescuePlate AI Policy</p>
+        <h2 id="info-title" class="modal-title">Information</h2>
+        <div id="info-body" class="modal-desc info-body"></div>
+        <button type="button" class="btn btn-primary btn-block" data-close-modal>Got it</button>
+      </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="./script.js" defer></script>
+  </body>
+</html>
