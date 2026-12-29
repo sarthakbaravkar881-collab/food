@@ -1,0 +1,35 @@
+# Secrets & credentials — NEVER commit these files
+.env
+.env.*
+!.env.example
+service-account.json
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Local SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node / Frontend
+node_modules/
+dist/
+build/
+.vite/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.jwt_secret
+backend/.jwt_secret

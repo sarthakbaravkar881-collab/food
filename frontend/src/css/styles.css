@@ -2936,3 +2936,71 @@ button {
     transform: none;
   }
 }
+
+/* ==========================================================================
+   Final UI/UX Polish Pass — Scroll Progress, Micro-Interactions & Mobile
+   ========================================================================== */
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  width: 0%;
+  background: linear-gradient(90deg, var(--emerald-bright), var(--sprout), var(--ochre));
+  z-index: 250;
+  pointer-events: none;
+  transition: width 0.08s linear;
+}
+
+/* Crisp custom scrollbar matching warm cream identity */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--cream-base);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--oat-strong);
+  border-radius: 999px;
+  border: 2px solid var(--cream-base);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--emerald);
+}
+
+/* Subtle premium card hover border harmony */
+.story-card:hover,
+.bento-card:hover,
+.role-spotlight:hover {
+  border-color: rgba(30, 91, 66, 0.24);
+}
+
+/* Crisp tabular lining numerals across INR amounts and stats */
+.est-value,
+.s-kpi strong,
+.receipt-grid strong,
+.float-value,
+.mono-tag {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Accessible touch target & visual balance on narrow phones */
+@media (max-width: 520px) {
+  .hero-title {
+    font-size: 2.55rem;
+  }
+
+  .btn-lg {
+    min-height: 48px;
+    padding: 13px 22px;
+  }
+
+  .partner-logos {
+    gap: 14px 22px;
+  }
+
+  .float-card-top {
+    max-width: calc(100% - 24px);
+  }
+}

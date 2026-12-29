@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en" data-role="donor">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="RescuePlate AI India — Unified SaaS dashboards for Donors (restaurants & kitchens), Receivers (NGOs & shelters), and Riders (volunteer couriers)."
+    />
+    <title>RescuePlate AI India — Operations Console</title>
+
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23153226'/%3E%3Ccircle cx='32' cy='34' r='16' fill='none' stroke='%23FAF7F0' stroke-width='3'/%3E%3Cpath d='M32 16c6.5 1 11 5.5 11.5 12-6.5-.5-11.2-5-11.5-12Z' fill='%238BC39C'/%3E%3Cpath d='M25 34c2.8 4 6.6 6 12.2 4.5' fill='none' stroke='%23FAF7F0' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="./src/css/dashboard.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#dashboard-main">Skip to dashboard content</a>
+
+    <div class="app-shell">
+      <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
+
+      <!-- ======================== SIDEBAR ======================== -->
+      <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+        <div class="sidebar-top">
+          <a href="./index.html" class="brand" title="Back to RescuePlate AI landing page">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect width="36" height="36" rx="11" fill="#153226" />
+                <circle cx="18" cy="19.5" r="8.5" stroke="#FAF7F0" stroke-width="2" />
+                <path d="M18 9.2c4.1.6 7 3.3 7.3 7.3-4.1-.3-7-3-7.3-7.3Z" fill="#8BC39C" />
+                <path d="M14 19.6c1.8 2.4 4.2 3.6 7.5 2.6" stroke="#FAF7F0" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="brand-text">
+              <strong>RescuePlate</strong><span class="brand-ai">AI</span>
+            </span>
+          </a>
+          <button type="button" class="icon-btn sidebar-close" id="sidebar-close" aria-label="Close sidebar">
+            <svg viewBox="0 0 20 20" fill="none">
+              <path d="M5 5l10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Role Switcher -->
+        <div class="role-switcher-wrap">
+          <span class="sidebar-section-label">Active Workspace · Bengaluru</span>
+          <div class="role-switcher" role="tablist" aria-label="Switch dashboard role">
+            <button type="button" role="tab" class="role-pill is-active" data-switch-role="donor" aria-selected="true">
+              <span class="role-dot dot-donor" aria-hidden="true"></span>
+              Donor
+            </button>
+            <button type="button" role="tab" class="role-pill" data-switch-role="receiver" aria-selected="false">
+              <span class="role-dot dot-receiver" aria-hidden="true"></span>
+              Receiver
+            </button>
+            <button type="button" role="tab" class="role-pill" data-switch-role="rider" aria-selected="false">
+              <span class="role-dot dot-rider" aria-hidden="true"></span>
+              Rider
+            </button>
+          </div>
+        </div>
+
+        <!-- Dynamic Navigation -->
+        <nav class="sidebar-nav" id="sidebar-nav" aria-label="Dashboard sections"></nav>
+
+        <!-- Sidebar Status Card -->
+        <div class="sidebar-status-card" id="sidebar-status-card"></div>
+
+        <!-- User Footer -->
+        <div class="sidebar-footer">
+          <div class="user-card">
+            <span class="user-avatar" id="user-avatar">AN</span>
+            <div class="user-meta">
+              <strong id="user-name">Ananya Nair</strong>
+              <span id="user-org">Annapurna Udupi Kitchen</span>
+            </div>
+          </div>
+          <a href="./index.html" class="back-home-link">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M12.5 5 7.5 10l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            Back to landing page
+          </a>
+        </div>
+      </aside>
+
+      <!-- ======================== MAIN AREA ======================== -->
+      <div class="main-column">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button type="button" class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="Open navigation sidebar" aria-expanded="false">
+              <svg viewBox="0 0 20 20" fill="none">
+                <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </button>
+            <div class="page-heading">
+              <span class="role-chip" id="topbar-role-chip">Donor Console</span>
+              <h1 class="topbar-title" id="topbar-title">Overview</h1>
+            </div>
+          </div>
+
+          <div class="topbar-right">
+            <div class="search-wrap">
+              <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.7" />
+                <path d="m13.2 13.2 3.3 3.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+              <label class="sr-only" for="global-search">Search dishes, NGOs, or runs</label>
+              <input type="search" id="global-search" class="search-input" placeholder="Search dosa, biryani, NGOs..." />
+            </div>
+
+            <button type="button" class="btn btn-accent" id="topbar-primary-btn">+ Post surplus</button>
+
+            <div class="dropdown-wrap">
+              <button type="button" class="icon-btn notif-btn" id="notif-toggle" aria-label="Open notifications" aria-expanded="false" aria-controls="notif-menu">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M10 3a4.5 4.5 0 0 0-4.5 4.5v2.7L4 12.7v.8h12v-.8l-1.5-2.5V7.5A4.5 4.5 0 0 0 10 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+                  <path d="M8.3 15.8a1.9 1.9 0 0 0 3.4 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                </svg>
+                <span class="notif-badge is-zero" id="notif-badge">0</span>
+              </button>
+
+              <div class="dropdown-menu notif-menu" id="notif-menu" hidden>
+                <div class="dropdown-head">
+                  <div>
+                    <strong>Notifications</strong>
+                    <span class="dropdown-sub" id="notif-unread-label">0 unread</span>
+                  </div>
+                  <div class="dropdown-head-actions">
+                    <button type="button" class="link-mini" id="mark-all-read">Mark all read</button>
+                  </div>
+                </div>
+                <div class="notif-list" id="notif-list"></div>
+                <div class="dropdown-foot">
+                  <button type="button" class="link-mini" id="clear-read-notifs">Clear read notifications</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="dropdown-wrap">
+              <button type="button" class="avatar-btn" id="profile-toggle" aria-label="Open account menu" aria-expanded="false" aria-controls="profile-menu">
+                <span class="user-avatar user-avatar-sm" id="topbar-avatar">AN</span>
+              </button>
+
+              <div class="dropdown-menu profile-menu" id="profile-menu" hidden>
+                <div class="profile-menu-head">
+                  <strong id="menu-user-name">Ananya Nair</strong>
+                  <span id="menu-user-role">Donor · Annapurna Udupi Kitchen</span>
+                </div>
+                <button type="button" class="menu-item" id="menu-export-csv">Export impact report (CSV)</button>
+                <button type="button" class="menu-item" id="menu-switch-donor">Switch to Donor (Green)</button>
+                <button type="button" class="menu-item" id="menu-switch-receiver">Switch to Receiver (Orange)</button>
+                <button type="button" class="menu-item" id="menu-switch-rider">Switch to Rider (Blue)</button>
+                <div class="menu-divider"></div>
+                <button type="button" class="menu-item menu-item-danger" id="menu-reset-demo">Reset Indian demo data</button>
+                <a href="./index.html" class="menu-item">Return to landing page</a>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <main class="content-area" id="dashboard-main" tabindex="-1"></main>
+      </div>
+    </div>
+
+    <!-- ======================== MODALS ======================== -->
+
+    <!-- Post / Edit Surplus Donation Modal (Donor) -->
+    <div class="modal-backdrop" id="donation-modal" role="dialog" aria-modal="true" aria-labelledby="donation-modal-title" hidden>
+      <div class="modal-card">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close modal">×</button>
+        <p class="modal-eyebrow">Donor action · SQLite live</p>
+        <h2 id="donation-modal-title" class="modal-title">Post Indian surplus food</h2>
+        <p class="modal-desc">Published immediately to Bengaluru NGOs and rider dispatch queues.</p>
+        <form id="donation-form" class="modal-form" novalidate>
+          <input type="hidden" id="don-edit-id" value="" />
+          <div class="field">
+            <label for="don-title">Dish or tiffin bundle title</label>
+            <input type="text" id="don-title" placeholder="e.g., Paneer Butter Masala &amp; Tandoori Roti Trays" required />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="don-category">Category</label>
+              <select id="don-category">
+                <option value="South Indian Tiffin">South Indian Tiffin</option>
+                <option value="North Indian Thali">North Indian Thali</option>
+                <option value="Biryani &amp; Rice">Biryani &amp; Rice</option>
+                <option value="Sweets &amp; Snacks">Sweets &amp; Snacks</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="don-temp">Storage temp (°C)</label>
+              <input type="number" step="0.1" id="don-temp" value="58.0" required />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="don-portions">Plates / Meals</label>
+              <input type="number" min="1" max="500" id="don-portions" value="25" required />
+            </div>
+            <div class="field">
+              <label for="don-weight">Est. weight (kg)</label>
+              <input type="number" step="0.5" min="0.5" max="500" id="don-weight" value="13" required />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="don-window">Pickup window</label>
+              <input type="text" id="don-window" value="7:15 – 8:15 PM" required />
+            </div>
+            <div class="field">
+              <label for="don-urgency">Urgency</label>
+              <select id="don-urgency">
+                <option value="Normal">Standard (3+ hrs)</option>
+                <option value="Soon">Expiring Soon (&lt; 2 hrs)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label>Dietary tags</label>
+            <div class="tag-checkbox-row" id="don-tags">
+              <label class="tag-check"><input type="checkbox" value="Pure Veg" checked /> Pure Veg</label>
+              <label class="tag-check"><input type="checkbox" value="Jain" /> Jain</label>
+              <label class="tag-check"><input type="checkbox" value="Vegan" /> Vegan</label>
+              <label class="tag-check"><input type="checkbox" value="Halal" /> Halal</label>
+              <label class="tag-check"><input type="checkbox" value="Nut-Free" checked /> Nut-Free</label>
+              <label class="tag-check"><input type="checkbox" value="Gluten-Free" /> Gluten-Free</label>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-accent" id="donation-submit-btn">Publish surplus</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Confirm Receipt & FSSAI Temp Check Modal (Receiver) -->
+    <div class="modal-backdrop" id="verify-modal" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" hidden>
+      <div class="modal-card modal-card-sm">
+        <button type="button" class="modal-close" data-close-modal aria-label="Close modal">×</button>
+        <p class="modal-eyebrow">FSSAI safety check</p>
+        <h2 id="verify-modal-title" class="modal-title">Confirm meal receipt</h2>
+        <p class="modal-desc" id="verify-modal-desc">Log arrival temperature to finalize the 80G donation record.</p>
+        <form id="verify-form" class="modal-form" novalidate>
+          <input type="hidden" id="verify-item-id" value="" />
+          <div class="field">
+            <label for="verify-temp">Measured arrival temperature (°C)</label>
+            <input type="number" step="0.1" id="verify-temp" value="56.0" required />
+          </div>
+          <div class="field">
+            <label for="verify-note">Receiving note (optional)</label>
+            <input type="text" id="verify-note" placeholder="Sealed steel vessels arrived warm and fresh" />
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-accent">Verify &amp; complete</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="./src/js/dashboard.js" defer></script>
+  </body>
+</html>

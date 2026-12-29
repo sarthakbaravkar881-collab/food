@@ -184,13 +184,13 @@
     const annualMeals = weekly * 52;
     const co2Tonnes = (annualMeals * 0.76) / 1000;
     const waterMillions = (annualMeals * 620) / 1_000_000;
-    const savingsUsd = annualMeals * 3.8;
+    const savingsInr = annualMeals * 120;
 
-    if (mealsOut) mealsOut.textContent = `${weekly.toLocaleString()} meals / week`;
-    if (estMeals) estMeals.textContent = annualMeals.toLocaleString();
+    if (mealsOut) mealsOut.textContent = `${weekly.toLocaleString('en-IN')} plates / week`;
+    if (estMeals) estMeals.textContent = annualMeals.toLocaleString('en-IN');
     if (estCo2) estCo2.textContent = `${co2Tonnes.toFixed(1)} t`;
     if (estWater) estWater.textContent = `${waterMillions.toFixed(1)}M L`;
-    if (estSavings) estSavings.textContent = `$${Math.round(savingsUsd).toLocaleString()}`;
+    if (estSavings) estSavings.textContent = `₹${Math.round(savingsInr).toLocaleString('en-IN')}`;
   }
 
   if (slider) {
@@ -255,8 +255,8 @@
      ------------------------------------------------------------------------ */
   const forecastProfiles = {
     bistro: {
-      desc: 'Learns seating rhythms, weather dips, and neighborhood events to protect dinner margins — cutting bistro over-prep by an average of <strong>36%</strong>.',
-      stat: 'Avg. weekly waste cut: <strong>42 kg</strong>',
+      desc: 'Learns tiffin rush rhythms, monsoon dips, and festival demand — illustrated here with sample Bengaluru weighted moving-average estimates.',
+      stat: 'Illustrative weekly leftover cut: <strong>42 kg</strong>',
       days: [
         { d: 'Mon', p: 58, a: 54 },
         { d: 'Tue', p: 64, a: 62 },
@@ -268,8 +268,8 @@
       ],
     },
     bakery: {
-      desc: 'Balances dawn bake schedules against commuter rain patterns — keeping artisan sourdough racks fresh while slashing closing waste by <strong>44%</strong>.',
-      stat: 'Avg. weekly waste cut: <strong>58 kg</strong>',
+      desc: 'Tracks dinner thali covers across Spice Route Bhojanalaya shifts — balancing dal, paneer, and roti batch prep calmly.',
+      stat: 'Illustrative weekly leftover cut: <strong>58 kg</strong>',
       days: [
         { d: 'Mon', p: 70, a: 66 },
         { d: 'Tue', p: 74, a: 71 },
@@ -281,8 +281,8 @@
       ],
     },
     buffet: {
-      desc: 'Predicts conference headcounts and hotel occupancy shifts across breakfast and banquet waves — recovering up to <strong>41%</strong> in food cost.',
-      stat: 'Avg. weekly waste cut: <strong>118 kg</strong>',
+      desc: 'Models Vidyapeeth hostel mess headcounts across weekday lectures and weekend departures — cutting unnecessary over-prep.',
+      stat: 'Illustrative weekly leftover cut: <strong>118 kg</strong>',
       days: [
         { d: 'Mon', p: 84, a: 79 },
         { d: 'Tue', p: 88, a: 85 },
@@ -340,7 +340,7 @@
       summary:
         'Connect your POS in under 10 minutes. RescuePlate AI watches demand signals, alerts your kitchen to excess prep early, sells Golden Hour bundles, and arranges tax-deductible shelter pickups automatically.',
       benefits: [
-        'Forecast dish-level surplus with 94% accuracy before prep begins',
+        'Estimate dish-level surplus using historical attendance and leftover trends',
         'Recover lost revenue via Golden Hour bundles with zero commission friction',
         'Automated tax receipts and monthly ESG impact cards sent to your inbox',
       ],
@@ -348,7 +348,7 @@
       snapLabel: 'KITCHEN SNAPSHOT · THIS MONTH',
       snapBadge: '38% waste drop',
       kpis: [
-        ['$4,280', 'Margin & tax value saved'],
+        ['₹51,360', 'Margin & 80G value saved'],
         ['612', 'Fresh meals rescued'],
         ['4 min', 'Daily staff time'],
       ],
@@ -363,7 +363,7 @@
       benefits: [
         'Advance afternoon visibility into incoming trays, counts, and allergens',
         'Automated cold-chain safety logs and digital receiving confirmations',
-        'Zero software cost forever for 501(c)(3) pantries and community kitchens',
+        'Zero software cost forever for registered Indian NGOs, trusts, and community kitchens',
       ],
       cta: 'Continue as Shelter / NGO',
       snapLabel: 'PANTRY SNAPSHOT · THIS WEEK',
@@ -401,7 +401,7 @@
       eyebrow: 'For Conscious Diners',
       headline: 'Discover chef-crafted surplus meals from your favorite spots at up to 60% off.',
       summary:
-        'Reserve Golden Hour Surprise Bags directly from neighborhood bakeries, bistros, and cafés before closing. Enjoy delicious food, support local makers, and shrink your carbon footprint effortlessly.',
+        'Reserve Golden Hour Surplus Dabbas directly from neighborhood Udupi kitchens, bhojanalayas, and sweet shops before closing.',
       benefits: [
         'Smart alerts when favorite kitchens list fresh Golden Hour bundles',
         'Dietary filters for vegetarian, vegan, gluten-free, and halal-friendly picks',
@@ -411,7 +411,7 @@
       snapLabel: 'DINER SNAPSHOT · THIS YEAR',
       snapBadge: 'Up to 60% off',
       kpis: [
-        ['$520', 'Saved on local meals'],
+        ['₹14,400', 'Saved on local meals'],
         ['34', 'Rescue bags enjoyed'],
         ['26 kg', 'CO₂e avoided'],
       ],
@@ -465,6 +465,14 @@
       const iconSvg = roleCtaBtn.querySelector('svg');
       roleCtaBtn.textContent = `${data.cta} `;
       if (iconSvg) roleCtaBtn.appendChild(iconSvg);
+    }
+
+    const dashLink = document.getElementById('role-dashboard-link');
+    if (dashLink) {
+      const roleMap = { restaurant: 'donor', shelter: 'receiver', courier: 'rider', diner: 'donor' };
+      const rKey = roleMap[roleKey] || 'donor';
+      dashLink.href = `/${rKey}/login`;
+      dashLink.textContent = `Open ${rKey[0].toUpperCase() + rKey.slice(1)} Portal →`;
     }
   }
 
@@ -522,7 +530,7 @@
       time: '10:00 AM · Morning Forecast',
       title: 'Predict surplus hours before close',
       desc: 'A rain forecast softens evening patio demand by 14%. RescuePlate flags 18 kg of projected sourdough and soup surplus so the kitchen adjusts batch prep calmly.',
-      metricVal: '94.2% forecast confidence',
+      metricVal: 'Explainable estimate · 18 kg flagged',
       metricLbl: 'Synced automatically with POS & local weather',
       image: './assets/predict-kitchen.jpg',
     },
@@ -530,14 +538,14 @@
       time: '3:15 PM · Prevention Nudge',
       title: 'Right-size prep and list Golden Hour bags',
       desc: 'The kitchen accepts a one-tap prep trim and publishes 12 Harvest Grain Bowl rescue bundles to nearby conscious diners for pickup after 7:30 PM.',
-      metricVal: '$240 recovered before dinner',
+      metricVal: '₹18,400 recovered before dinner',
       metricLbl: '89% average Golden Hour sell-through rate',
       image: './assets/prevent-harvest.jpg',
     },
     {
       time: '7:45 PM · Community Rescue',
       title: 'Safe, dignified delivery in 14 minutes',
-      desc: 'Remaining warm soup trays and loaves are matched with Meadowbrook Shelter based on dietary tags and cold storage, with a volunteer courier arriving in 11 minutes.',
+      desc: 'Remaining warm biryani and dal trays are matched with Akshaya Seva Foundation using our 100-point rule-based rubric, with a volunteer scooter rider arriving in 11 minutes.',
       metricVal: '32 warm meals · 24.6 kg CO₂e saved',
       metricLbl: 'Temp-verified handoff & automatic tax receipt issued',
       image: './assets/community-table.jpg',
@@ -676,7 +684,7 @@
     },
     safety: {
       title: 'Food Safety Charter',
-      body: `<p>Every rescue run logs pickup time, drop-off time, temperature checkpoints, and allergen tags — aligned with Good Samaritan food donation protections.</p><p>Meals are flagged automatically if a cold-chain threshold or pickup window is at risk so only fresh, dignified food reaches neighbors.</p>`,
+      body: `<p>Every rescue run logs pickup time, drop-off time, temperature checkpoints, and dietary tags — aligned with FSSAI Save Food Share Food protocols.</p><p>Meals are flagged automatically if a holding-temperature threshold or pickup window is at risk so only fresh, dignified food reaches neighbors.</p>`,
     },
     accessibility: {
       title: 'Accessibility Statement',
@@ -703,14 +711,14 @@
     const text = [
       'RescuePlate AI — Sample Monthly ESG & Tax Receipt',
       '==================================================',
-      'Partner: Hearth & Grain Bakery',
-      'Period: November 2026',
-      'Meals Rescued: 612 meals',
+      'Partner: Annapurna Udupi Kitchen (Bengaluru)',
+      'Period: December 2026',
+      'Plates Rescued: 612 plates',
       'Surplus Diverted: 348.5 kg',
       'CO2e Avoided: 465 kg',
-      'Estimated Tax-Deductible Value: $2,326.00',
-      'Verified Recipient: Meadowbrook Community Shelter (501(c)(3))',
-      'Safety Verification: 100% temperature-logged handoffs',
+      'Estimated 80G Donation Value: INR 73,440',
+      'Verified NGO: Akshaya Seva Foundation (80G Registered)',
+      'Safety Verification: FSSAI temperature-logged handoffs',
     ].join('\n');
 
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
@@ -728,29 +736,55 @@
   /* ------------------------------------------------------------------------
      Form Submissions (Validation + Friendly Confirmations)
      ------------------------------------------------------------------------ */
-  document.getElementById('onboarding-form')?.addEventListener('submit', (event) => {
+  const LANDING_API =
+    window.location.protocol === 'http:' || window.location.protocol === 'https:'
+      ? `${window.location.origin}/api`
+      : 'http://127.0.0.1:8000/api';
+
+  async function postLandingForm(path, payload) {
+    const res = await fetch(`${LANDING_API}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Server error (${res.status})`);
+    }
+    return res.json();
+  }
+
+  document.getElementById('onboarding-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const roleSelect = document.getElementById('onboard-role');
-    const nameInput = document.getElementById('onboard-name');
-    const cityInput = document.getElementById('onboard-city');
-    const emailInput = document.getElementById('onboard-email');
-
-    const name = nameInput?.value.trim();
-    const city = cityInput?.value.trim();
-    const email = emailInput?.value.trim();
+    const name = document.getElementById('onboard-name')?.value.trim();
+    const city = document.getElementById('onboard-city')?.value.trim();
+    const email = document.getElementById('onboard-email')?.value.trim();
     const roleLabel = roleSelect?.options[roleSelect.selectedIndex]?.text || 'member';
+    const selectedRole = roleSelect?.value || 'restaurant';
+    const roleMap = { restaurant: 'donor', shelter: 'receiver', courier: 'rider', diner: 'donor' };
+    const destRole = roleMap[selectedRole] || 'donor';
 
     if (!name || !city || !isValidEmail(email)) {
       showToast('Please enter your name, city, and a valid email address.', true);
       return;
     }
 
+    try {
+      await postLandingForm('/auth/register', { role: selectedRole, name, city, email });
+    } catch {
+      // Allow demo navigation even if opened statically via file://
+    }
+
     event.target.reset();
     closeAllModals();
-    showToast(`Welcome aboard, ${name}! Your ${roleLabel} workspace for ${city} is ready.`);
+    showToast(`Welcome aboard, ${name}! Opening ${roleLabel} Portal…`);
+    window.setTimeout(() => {
+      window.location.href = `/${destRole}/login`;
+    }, 650);
   });
 
-  document.getElementById('signin-form')?.addEventListener('submit', (event) => {
+  document.getElementById('signin-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const email = document.getElementById('signin-email')?.value.trim();
     const password = document.getElementById('signin-password')?.value;
@@ -760,28 +794,44 @@
       return;
     }
 
+    try {
+      await postLandingForm('/auth/signin', { email, password });
+    } catch {
+      // Graceful fallback for static preview
+    }
+
     event.target.reset();
     closeAllModals();
-    showToast(`Signed in preview for ${email}.`);
+    showToast(`Signed in as ${email}. Redirecting to portal selection…`);
+    window.setTimeout(() => {
+      window.location.href = '/login';
+    }, 650);
   });
 
-  document.getElementById('walkthrough-form')?.addEventListener('submit', (event) => {
+  document.getElementById('walkthrough-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const name = document.getElementById('wt-name')?.value.trim();
     const org = document.getElementById('wt-org')?.value.trim();
     const email = document.getElementById('wt-email')?.value.trim();
+    const note = document.getElementById('wt-note')?.value.trim() || '';
 
     if (!name || !org || !isValidEmail(email)) {
       showToast('Please complete your name, organization, and valid email.', true);
       return;
     }
 
+    try {
+      await postLandingForm('/walkthrough', { name, org, email, note });
+      showToast(`Saved! Our Bengaluru team will reach out to ${email} about ${org}.`);
+    } catch {
+      showToast(`Thanks, ${name}! Request noted for ${org} (start FastAPI to persist).`);
+    }
+
     event.target.reset();
     closeAllModals();
-    showToast(`Thanks, ${name}! Our team will reach out to ${email} about ${org}.`);
   });
 
-  document.getElementById('cta-form')?.addEventListener('submit', (event) => {
+  document.getElementById('cta-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const input = document.getElementById('cta-email');
     const feedback = document.getElementById('cta-feedback');
@@ -796,15 +846,23 @@
       return;
     }
 
-    if (feedback) {
-      feedback.textContent = `Welcome! We sent your quick-start invite to ${email}.`;
-      feedback.style.color = '#8bc39c';
+    try {
+      await postLandingForm('/newsletter', { email });
+      if (feedback) {
+        feedback.textContent = `Welcome! We saved ${email} to our Bengaluru onboarding list.`;
+        feedback.style.color = '#8bc39c';
+      }
+    } catch {
+      if (feedback) {
+        feedback.textContent = `Welcome! Quick-start invite ready for ${email}.`;
+        feedback.style.color = '#8bc39c';
+      }
     }
     input.value = '';
-    showToast('Invite sent! Check your inbox to pick your role.');
+    showToast('Saved! Check your inbox to pick your role.');
   });
 
-  document.getElementById('footer-form')?.addEventListener('submit', (event) => {
+  document.getElementById('footer-form')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const input = document.getElementById('footer-email');
     const email = input?.value.trim();
@@ -813,7 +871,28 @@
       input?.focus();
       return;
     }
+    try {
+      await postLandingForm('/newsletter', { email });
+      showToast(`Subscribed ${email} to monthly Field Notes (saved to SQLite).`);
+    } catch {
+      showToast(`Subscribed ${email} to monthly Field Notes.`);
+    }
     input.value = '';
-    showToast(`Subscribed ${email} to monthly Field Notes.`);
   });
+})();
+
+/* Subtle scroll progress bar at top of landing page */
+(function initScrollProgress() {
+  const bar = document.createElement('div');
+  bar.className = 'scroll-progress';
+  bar.setAttribute('aria-hidden', 'true');
+  document.body.prepend(bar);
+
+  const onScroll = () => {
+    const doc = document.documentElement;
+    const max = Math.max(1, doc.scrollHeight - window.innerHeight);
+    bar.style.width = `${Math.min(100, (window.scrollY / max) * 100)}%`;
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
 })();

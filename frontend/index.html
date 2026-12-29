@@ -25,7 +25,7 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./src/css/styles.css" />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -60,14 +60,12 @@
           <a href="#workflow" class="nav-link">How it Works</a>
           <a href="#platform" class="nav-link">Platform</a>
           <a href="#roles" class="nav-link">Roles</a>
-          <a href="#stories" class="nav-link">Stories</a>
+          <a href="/login" class="nav-link">Portals</a>
         </nav>
 
         <div class="header-actions">
-          <button type="button" class="btn btn-ghost" data-open-modal="signin-modal">
-            Sign in
-          </button>
-          <button type="button" class="btn btn-primary" data-open-modal="onboarding-modal">
+          <a href="/login" class="btn btn-ghost">Sign in</a>
+          <a href="/donor/register" class="btn btn-primary">
             Get started
             <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
               <path
@@ -78,7 +76,7 @@
                 stroke-linejoin="round"
               />
             </svg>
-          </button>
+          </a>
           <button
             type="button"
             class="mobile-toggle"
@@ -102,13 +100,10 @@
           <a href="#roles" class="mobile-nav-link">Roles</a>
           <a href="#stories" class="mobile-nav-link">Stories</a>
           <a href="#faq" class="mobile-nav-link">FAQ</a>
+          <a href="/login" class="mobile-nav-link">Open Portals →</a>
           <div class="mobile-nav-actions">
-            <button type="button" class="btn btn-secondary btn-block" data-open-modal="signin-modal">
-              Sign in
-            </button>
-            <button type="button" class="btn btn-primary btn-block" data-open-modal="onboarding-modal">
-              Get started free
-            </button>
+            <a href="/login" class="btn btn-secondary btn-block">Sign in</a>
+            <a href="/donor/register" class="btn btn-primary btn-block">Get started free</a>
           </div>
         </nav>
       </div>
@@ -209,7 +204,7 @@
                 </div>
                 <div class="float-meta">
                   <span class="float-label">Surplus forecast · 4:30 PM</span>
-                  <strong class="float-value">94.2% accuracy · 18 kg flagged</strong>
+                  <strong class="float-value">Planning estimate · 18 kg flagged</strong>
                 </div>
               </div>
 
@@ -222,12 +217,12 @@
                   </span>
                   <span class="mono-tag">ETA 11 min</span>
                 </div>
-                <strong class="float-bottom-title">32 warm meals → Meadowbrook Shelter</strong>
+                <strong class="float-bottom-title">32 warm plates → Akshaya Seva Foundation</strong>
                 <div class="float-route-bar" aria-hidden="true">
                   <span class="route-fill"></span>
                 </div>
                 <div class="float-bottom-foot">
-                  <span>Hearth &amp; Grain Bistro</span>
+                  <span>Annapurna Udupi Kitchen</span>
                   <span>24.6 kg CO₂e saved</span>
                 </div>
               </div>
@@ -239,12 +234,12 @@
         <div class="container partner-strip" aria-label="Trusted community and hospitality partners">
           <p class="partner-caption">Trusted by kitchens, cooperatives &amp; shelters</p>
           <div class="partner-logos">
-            <span class="partner-wordmark serif-mark">Hearth &amp; Grain</span>
-            <span class="partner-wordmark">GreenTable Collective</span>
-            <span class="partner-wordmark serif-mark">Meadowbrook</span>
-            <span class="partner-wordmark">Urban Roots Co-op</span>
-            <span class="partner-wordmark serif-mark">Harbor Bistro</span>
-            <span class="partner-wordmark">Mercy Kitchens</span>
+            <span class="partner-wordmark serif-mark">Annapurna Udupi</span>
+            <span class="partner-wordmark">Spice Route Bhojanalaya</span>
+            <span class="partner-wordmark serif-mark">Akshaya Seva</span>
+            <span class="partner-wordmark">Dakshin Darbar</span>
+            <span class="partner-wordmark serif-mark">Asha Kiran</span>
+            <span class="partner-wordmark">Annadaan Trust</span>
           </div>
         </div>
       </section>
@@ -296,8 +291,8 @@
               </article>
 
               <article class="stat-card" role="listitem">
-                <div class="stat-number" data-count="94" data-suffix="%">94%</div>
-                <div class="stat-label">Forecast accuracy</div>
+                <div class="stat-number" data-count="100" data-suffix=" pt">100 pt</div>
+                <div class="stat-label">Rule-based match rubric</div>
                 <p class="stat-desc">Across dinner service, bakeries, cafés, and hotel buffet lines.</p>
               </article>
 
@@ -331,12 +326,12 @@
                 />
                 <div class="slider-ticks" aria-hidden="true">
                   <span>50 (Café)</span>
-                  <span>500 (Bistro)</span>
+                  <span>500 (Tiffin Hub)</span>
                   <span>1,200 (Hotel)</span>
                   <span>2,000 (Group)</span>
                 </div>
                 <p id="estimator-note" class="estimator-note">
-                  Modeled at 0.76 kg CO₂e, 620 L water, and $3.80 food-cost value recovered per rescued meal.
+                  Modeled at 0.76 kg CO₂e, 620 L water, and ₹120 food-cost value recovered per rescued plate.
                 </p>
               </div>
 
@@ -355,7 +350,7 @@
                 </div>
                 <div class="est-metric est-metric-accent">
                   <span class="est-label">Est. value saved</span>
-                  <strong id="est-savings" class="est-value">$49,400</strong>
+                  <strong id="est-savings" class="est-value">₹15,60,000</strong>
                 </div>
               </div>
             </div>
@@ -458,7 +453,7 @@
                 <ul class="check-list">
                   <li>Dish-level surplus alerts sent directly to chefs at 10 AM and 4 PM</li>
                   <li>Weather, holiday, and foot-traffic signals woven in automatically</li>
-                  <li>Zero manual spreadsheets — integrates with Square, Toast &amp; Lightspeed</li>
+                  <li>Zero manual spreadsheets — connects with Petpooja, POSist &amp; UrbanPiper</li>
                 </ul>
                 <div class="stage-actions">
                   <button
@@ -580,7 +575,7 @@
                   <div class="media-overlay-card">
                     <div class="overlay-head">
                       <span class="mono-label">SMART ACTION · 3:15 PM</span>
-                      <span class="status-chip-soft">Saves $240 tonight</span>
+                      <span class="status-chip-soft">Saves ₹18,400 tonight</span>
                     </div>
                     <div class="nudge-row">
                       <div>
@@ -656,12 +651,12 @@
                     <div class="dispatch-stops">
                       <div class="dispatch-stop">
                         <span class="stop-dot filled"></span>
-                        <span><strong>GreenTable Bakery</strong> · 18 loaves &amp; 24 meals</span>
+                        <span><strong>Annapurna Udupi Kitchen</strong> · 28 Masala Dosa &amp; Sambar plates</span>
                       </div>
                       <div class="dispatch-line" aria-hidden="true"></div>
                       <div class="dispatch-stop">
                         <span class="stop-dot ring"></span>
-                        <span><strong>St. Jude Family Pantry</strong> · Confirmed · 1.4 mi</span>
+                        <span><strong>Akshaya Seva Foundation</strong> · Confirmed · 1.6 km</span>
                       </div>
                     </div>
                   </div>
@@ -675,7 +670,7 @@
             <div class="pillar-item">
               <span class="pillar-step">01 · Predict</span>
               <strong>Forecast before prep</strong>
-              <p>Spot dish-level surplus 6–12 hours ahead with 94% accuracy.</p>
+              <p>Spot dish-level surplus 6–12 hours ahead with transparent demand estimates.</p>
             </div>
             <div class="pillar-connector" aria-hidden="true">→</div>
             <div class="pillar-item">
@@ -715,15 +710,15 @@
               <div class="bento-top">
                 <span class="feature-tag">AI Surplus Forecasting</span>
                 <div class="mini-segmented" role="group" aria-label="Kitchen forecast profile">
-                  <button type="button" class="seg-btn is-active" data-profile="bistro">Bistro</button>
-                  <button type="button" class="seg-btn" data-profile="bakery">Bakery</button>
-                  <button type="button" class="seg-btn" data-profile="buffet">Buffet</button>
+                  <button type="button" class="seg-btn is-active" data-profile="bistro">Udupi Tiffin</button>
+                  <button type="button" class="seg-btn" data-profile="bakery">Bhojanalaya</button>
+                  <button type="button" class="seg-btn" data-profile="buffet">Hostel Mess</button>
                 </div>
               </div>
               <h3 class="bento-title">Anticipate quiet shifts before you prep.</h3>
               <p class="bento-desc" id="forecast-desc">
-                Learns seating rhythms, weather dips, and neighborhood events to protect dinner
-                margins — cutting bistro over-prep by an average of <strong>36%</strong>.
+                Learns tiffin rush rhythms, monsoon dips, and festival dates to protect margins
+                — built with transparent weighted moving-average estimates.
               </p>
 
               <div class="bento-chart-wrap" aria-label="Weekly predicted versus actual demand chart">
@@ -830,7 +825,8 @@
               <h3 class="bento-title">Automated safety &amp; liability logs</h3>
               <p class="bento-desc">
                 Every handoff captures timestamps, photo verification, and temperature checks —
-                aligned with Good Samaritan food donation protections so teams donate confidently.
+                aligned with FSSAI Save Food Share Food guidelines so kitchens donate safely
+                and confidently.
               </p>
             </article>
 
@@ -1006,7 +1002,7 @@
                 tax-deductible shelter pickups automatically.
               </p>
               <ul class="check-list" id="role-benefits">
-                <li>Forecast dish-level surplus with 94% accuracy before prep begins</li>
+                <li>Estimate dish-level surplus using historical attendance and leftover trends</li>
                 <li>Recover lost revenue via Golden Hour bundles with zero commission friction</li>
                 <li>Automated tax receipts and monthly ESG impact cards sent to your inbox</li>
               </ul>
@@ -1036,6 +1032,13 @@
                 >
                   Schedule a walkthrough
                 </button>
+                <a
+                  href="/donor/login"
+                  class="btn btn-text"
+                  id="role-dashboard-link"
+                >
+                  Open Donor Portal →
+                </a>
               </div>
             </div>
 
@@ -1046,7 +1049,7 @@
               </div>
               <div class="spotlight-kpis" id="role-kpis">
                 <div class="s-kpi">
-                  <strong id="role-kpi-1-val">$4,280</strong>
+                  <strong id="role-kpi-1-val">₹51,360</strong>
                   <span id="role-kpi-1-lbl">Margin &amp; tax value saved</span>
                 </div>
                 <div class="s-kpi">
@@ -1085,16 +1088,16 @@
 
           <div class="stories-grid">
             <article class="story-card story-cream reveal">
-              <div class="story-impact-pill">Saved $4,200 / month</div>
+              <div class="story-impact-pill">Saved ₹42,000 / month</div>
               <p class="story-quote">
-                “The morning prep alerts alone transformed how we bake. And whatever loaves are
-                still warm at closing reach families two blocks away in ten minutes.”
+                “The morning prep estimates transformed how we prepare dosa batter and sambar. Any
+                fresh trays remaining at close reach Akshaya Seva in ten minutes.”
               </p>
               <footer class="story-author">
-                <span class="avatar av-1" aria-hidden="true">MK</span>
+                <span class="avatar av-1" aria-hidden="true">AN</span>
                 <div>
-                  <strong>Maya Krishnan</strong>
-                  <span>Co-Founder, Hearth &amp; Grain Bakery</span>
+                  <strong>Ananya Nair</strong>
+                  <span>Co-Founder, Annapurna Udupi Kitchen</span>
                 </div>
               </footer>
             </article>
@@ -1102,29 +1105,29 @@
             <article class="story-card story-sage reveal reveal-delay-1">
               <div class="story-impact-pill">180+ neighbors served weekly</div>
               <p class="story-quote">
-                “Before RescuePlate, donations arrived unpredictably at midnight. Now we know
-                exact quantities, dietary tags, and arrival times by late afternoon.”
+                “Before RescuePlate, food arrived late and unpredictably. Now we see exact plate
+                counts, Pure Veg / Jain tags, and arrival times by late afternoon.”
               </p>
               <footer class="story-author">
-                <span class="avatar av-2" aria-hidden="true">DO</span>
+                <span class="avatar av-2" aria-hidden="true">RK</span>
                 <div>
-                  <strong>David Okafor</strong>
-                  <span>Director, Meadowbrook Community Shelter</span>
+                  <strong>Rajesh Kulkarni</strong>
+                  <span>Coordinator, Akshaya Seva Foundation</span>
                 </div>
               </footer>
             </article>
 
             <article class="story-card story-sand reveal reveal-delay-2">
-              <div class="story-impact-pill">48 rescue runs completed</div>
+              <div class="story-impact-pill">48 seva runs completed</div>
               <p class="story-quote">
-                “On my bike commute home I pick up warm soup trays from a bistro and drop them off
-                six minutes away. It’s the most fulfilling part of my week.”
+                “On my electric scooter ride home across Indiranagar I carry warm biryani vessels
+                from a kitchen to a shelter six minutes away. Best part of my week.”
               </p>
               <footer class="story-author">
-                <span class="avatar av-3" aria-hidden="true">EM</span>
+                <span class="avatar av-3" aria-hidden="true">AD</span>
                 <div>
-                  <strong>Elena Morales</strong>
-                  <span>Volunteer Courier, Portland</span>
+                  <strong>Arjun Deshmukh</strong>
+                  <span>Volunteer Rider, Bengaluru</span>
                 </div>
               </footer>
             </article>
@@ -1165,8 +1168,8 @@
               <div class="faq-answer" id="faq-a1">
                 <p>
                   Every handoff is timestamped with temperature checks and insulated cold-chain
-                  guidelines. Our workflows align with Good Samaritan food donation protections so
-                  participating kitchens donate safely and with complete digital traceability.
+                  guidelines. Our workflows align with FSSAI Save Food Share Food protocols so
+                  Indian kitchens donate safely with full digital traceability.
                 </p>
               </div>
             </div>
@@ -1183,7 +1186,7 @@
               </button>
               <div class="faq-answer" id="faq-a2" hidden>
                 <p>
-                  Most kitchens connect their POS (Toast, Square, Lightspeed, or Clover) and set
+                  Most kitchens connect their POS (Petpooja, POSist, UrbanPiper, or DotPe) and set
                   preferred pickup windows in under 15 minutes. No extra hardware or kitchen
                   re-training is required.
                 </p>
@@ -1222,8 +1225,8 @@
               <div class="faq-answer" id="faq-a4" hidden>
                 <p>
                   Within three weeks of learning your historical sales, weather sensitivity, and
-                  day-of-week curves, RescuePlate AI averages 94% forecast accuracy at the dish
-                  and shift level — and continues improving automatically.
+                  day-of-week curves, RescuePlate AI generates explainable weighted moving-average
+                  estimates based on past consumption, attendance, and leftover quantities.
                 </p>
               </div>
             </div>
@@ -1438,7 +1441,7 @@
                 type="text"
                 id="onboard-name"
                 name="name"
-                placeholder="Maya Krishnan"
+                placeholder="Ananya Nair"
                 autocomplete="name"
                 required
               />
@@ -1449,7 +1452,7 @@
                 type="text"
                 id="onboard-city"
                 name="city"
-                placeholder="Portland"
+                placeholder="Bengaluru"
                 required
               />
             </div>
@@ -1460,7 +1463,7 @@
               type="email"
               id="onboard-email"
               name="email"
-              placeholder="maya@hearthandgrain.com"
+              placeholder="ananya@annapurna.in"
               autocomplete="email"
               required
             />
@@ -1562,7 +1565,7 @@
               projected sourdough and soup surplus so the kitchen adjusts batch prep calmly.
             </p>
             <div class="demo-stat-box">
-              <strong id="demo-metric-val">94.2% forecast confidence</strong>
+              <strong id="demo-metric-val">Explainable estimate · 18 kg flagged</strong>
               <span id="demo-metric-lbl">Synced automatically with POS &amp; local weather</span>
             </div>
           </div>
@@ -1605,16 +1608,16 @@
           <div class="field-row">
             <div class="field">
               <label for="wt-name">Your name</label>
-              <input type="text" id="wt-name" placeholder="David Okafor" required />
+              <input type="text" id="wt-name" placeholder="Rajesh Kulkarni" required />
             </div>
             <div class="field">
               <label for="wt-org">Organization</label>
-              <input type="text" id="wt-org" placeholder="Meadowbrook Shelter" required />
+              <input type="text" id="wt-org" placeholder="Akshaya Seva Foundation" required />
             </div>
           </div>
           <div class="field">
             <label for="wt-email">Email address</label>
-            <input type="email" id="wt-email" placeholder="david@meadowbrook.org" required />
+            <input type="email" id="wt-email" placeholder="rajesh@akshayaseva.in" required />
           </div>
           <div class="field">
             <label for="wt-note">What would you like to explore?</label>
@@ -1648,17 +1651,17 @@
         <h2 id="report-title" class="modal-title">ESG Impact &amp; Donation Receipt</h2>
         <div class="sample-receipt">
           <div class="receipt-row receipt-head">
-            <strong>Hearth &amp; Grain Bakery</strong>
-            <span class="mono-label">NOVEMBER 2026</span>
+            <strong>Annapurna Udupi Kitchen</strong>
+            <span class="mono-label">DECEMBER 2026</span>
           </div>
           <div class="receipt-grid">
-            <div><span>Total Meals Rescued</span><strong>612 meals</strong></div>
+            <div><span>Total Plates Rescued</span><strong>612 plates</strong></div>
             <div><span>Surplus Diverted</span><strong>348.5 kg</strong></div>
             <div><span>CO₂e Avoided</span><strong>465 kg</strong></div>
-            <div><span>Tax-Deductible Value</span><strong>$2,326.00</strong></div>
+            <div><span>Est. 80G Donation Value</span><strong>₹73,440</strong></div>
           </div>
           <div class="receipt-foot">
-            Verified recipient: Meadowbrook Community Shelter (501(c)(3)) · All handoffs temp-logged
+            Verified NGO: Akshaya Seva Foundation (80G Registered) · FSSAI temp-logged handoffs
           </div>
         </div>
         <div class="spotlight-actions">
@@ -1693,6 +1696,6 @@
     <!-- Toast Notifications -->
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="./script.js" defer></script>
+    <script src="./src/js/script.js" defer></script>
   </body>
 </html>

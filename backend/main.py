@@ -1,0 +1,1595 @@
+"""
+RescuePlate AI — Secure Role-Based FastAPI Backend (Indian Edition)
+
+Four strictly isolated portals sharing only authorized donation & delivery data:
+  - /api/donor/*     -> require_donor()
+  - /api/receiver/*  -> require_receiver()
+  - /api/rider/*     -> require_rider()
+  - /api/admin/*     -> require_admin()
+
+Auth:
+  - /api/auth/login
+  - /api/auth/register/donor
+  - /api/auth/register/receiver
+  - /api/auth/register/rider
+  - (NO public admin registration)
+  - /api/auth/me
+  - /api/auth/logout
+
+Run locally:
+    python -m uvicorn backend.main:app --reload --port 8000
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import re
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from backend import models, seed
+from backend.algorithms import forecast_food_demand, match_ngos
+from backend.data import FORECAST_PROFILES
+from backend.firebase_auth import (
+    generate_password_reset_for_email,
+    get_firebase_status,
+    get_public_web_config,
+    init_firebase_admin,
+)
+from backend.models import ActivityLog, Donation, NewsletterLead, Notification, User, WalkthroughLead, get_db
+from backend.security import (
+    create_access_token,
+    get_current_user,
+    get_verified_firebase_token,
+    hash_password,
+    require_admin,
+    require_donor,
+    require_receiver,
+    require_rider,
+    verify_password,
+)
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = ROOT_DIR / "frontend"
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _check_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if not EMAIL_RE.match(cleaned):
+        raise ValueError("Please enter a valid email address.")
+    return cleaned
+
+
+def _check_phone(value: str) -> str:
+    digits = re.sub(r"\D", "", value)
+    if len(digits) < 10:
+        raise ValueError("Please enter a valid phone number (at least 10 digits).")
+    return value.strip()
+
+
+def _new_don_id(db: Session) -> str:
+    for _ in range(30):
+        cid = f"RP-{random.randint(2050, 9999)}"
+        if not db.query(Donation.id).filter(Donation.id == cid).first():
+            return cid
+    return f"RP-{int(datetime.now(timezone.utc).timestamp()) % 100000}"
+
+
+def _notify(db: Session, user_id: str, role: str, title: str, body: str, link_path: str = "") -> None:
+    db.add(
+        Notification(
+            id=f"N-{uuid.uuid4().hex[:10]}",
+            user_id=user_id,
+            role=role,
+            title=title,
+            body=body,
+            link_path=link_path,
+            is_read=False,
+            created_at=_utcnow(),
+        )
+    )
+
+
+def _log_activity(db: Session, actor_id: str | None, role: str, title: str, desc: str) -> None:
+    db.add(ActivityLog(actor_user_id=actor_id, role=role, title=title, description=desc, created_at=_utcnow()))
+
+
+def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_viewer: bool = False) -> dict:
+    """
+    Minimum-necessary field serialization based on role & relationship.
+    Prevents exposing private contact phone/email to unauthorized users.
+    """
+    donor = db.query(User).filter(User.id == d.donor_id).first()
+    receiver = db.query(User).filter(User.id == d.receiver_id).first() if d.receiver_id else None
+    rider = db.query(User).filter(User.id == d.rider_id).first() if d.rider_id else None
+
+    base = {
+        "id": d.id,
+        "title": d.title,
+        "category": d.category,
+        "quantity_kg": d.quantity_kg,
+        "portions": d.portions,
+        "storage_required": d.storage_required,
+        "temp_c": d.temp_c,
+        "pickup_window": d.pickup_window,
+        "expires_in_minutes": d.expires_in_minutes,
+        "urgency": d.urgency,
+        "dietary_tags": json.loads(d.dietary_tags or "[]"),
+        "status": d.status,
+        "golden_hour": bool(d.golden_hour),
+        "is_flagged": bool(d.is_flagged),
+        "flag_reason": d.flag_reason or "",
+        "review_note": d.review_note or "",
+        "pickup_temp_c": d.pickup_temp_c,
+        "delivery_temp_c": d.delivery_temp_c,
+        "receipt_note": d.receipt_note or "",
+        "distance_km": d.distance_km,
+        "donor_org": donor.organization_name if donor else "Kitchen Partner",
+        "receiver_org": receiver.organization_name if receiver else None,
+        "rider_name": rider.name if rider else None,
+        "created_at": d.created_at,
+        "updated_at": d.updated_at,
+    }
+
+    if view_as == "DONOR":
+        base["pickup_address"] = d.pickup_address
+        if receiver:
+            base["assigned_ngo"] = {"name": receiver.organization_name, "operating_hours": receiver.operating_hours}
+        if rider:
+            base["assigned_rider"] = {"name": rider.name, "vehicle_type": rider.vehicle_type}
+    elif view_as == "RECEIVER":
+        # Show donor pickup address & phone ONLY after authorized claim
+        if assigned_to_viewer:
+            base["pickup_address"] = d.pickup_address
+            if donor:
+                base["donor_contact"] = {"name": donor.name, "phone": donor.phone}
+            if rider:
+                base["assigned_rider"] = {"name": rider.name, "vehicle_type": rider.vehicle_type, "phone": rider.phone}
+    elif view_as == "RIDER":
+        # Show pickup/delivery addresses & contacts ONLY once assigned to this rider
+        base["pickup_area"] = (d.pickup_address or "Bengaluru").split(",")[-2].strip() if "," in (d.pickup_address or "") else "Bengaluru"
+        base["dropoff_area"] = (receiver.address or "Bengaluru").split(",")[-2].strip() if receiver and "," in (receiver.address or "") else "Bengaluru"
+        if assigned_to_viewer:
+            base["pickup_address"] = d.pickup_address
+            base["dropoff_address"] = receiver.address if receiver else ""
+            if donor:
+                base["donor_contact"] = {"name": donor.name, "org": donor.organization_name, "phone": donor.phone}
+            if receiver:
+                base["receiver_contact"] = {"name": receiver.name, "org": receiver.organization_name, "phone": receiver.phone}
+    elif view_as == "ADMIN":
+        base["donor_id"] = d.donor_id
+        base["receiver_id"] = d.receiver_id
+        base["rider_id"] = d.rider_id
+        base["pickup_address"] = d.pickup_address
+        base["dropoff_address"] = receiver.address if receiver else ""
+
+    return base
+
+
+def _ngo_user_to_match_dict(u: User) -> dict:
+    return {
+        "id": u.id,
+        "name": u.organization_name or u.name,
+        "neighborhood": u.address or "Bengaluru",
+        "distance_km": float(u.distance_km or 2.5),
+        "capacity_total": max(1, round(float(u.capacity_kg or 100))),
+        "capacity_used": round(float(u.capacity_used_kg or 0)),
+        "storage_types": json.loads(u.storage_capabilities or '["Ambient"]'),
+        "open_hours": u.operating_hours or "09:00 – 21:00",
+        "open_hour_num": float(u.open_hour_num or 9.0),
+        "close_hour_num": float(u.close_hour_num or 21.0),
+        "pickup_availability": "paused" if u.status != "ACTIVE" else ("immediate" if u.availability == "AVAILABLE" else "scheduled"),
+        "dietary_focus": json.loads(u.dietary_focus or '["Pure Veg"]'),
+        "contact": u.name,
+    }
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    models.create_tables()
+    seed.seed_all(reset=False)
+    init_firebase_admin()
+    yield
+
+
+app = FastAPI(
+    title="RescuePlate AI — RBAC Multi-Portal API",
+    description="Role-isolated portals (DONOR, RECEIVER, RIDER, ADMIN) with SQLAlchemy, scrypt hashing, and HS256 JWT.",
+    version="3.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# -------------------- Pydantic Schemas --------------------
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str = Field(min_length=1)
+    expected_role: str | None = None
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, v: str) -> str:
+        return _check_email(v)
+
+
+class DonorRegisterRequest(BaseModel):
+    organization_name: str = Field(min_length=2, max_length=140)
+    name: str = Field(min_length=2, max_length=120)
+    email: str
+    phone: str
+    organization_type: str = Field(min_length=2, max_length=80)
+    address: str = Field(min_length=5, max_length=240)
+    password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def v_email(cls, v: str) -> str:
+        return _check_email(v)
+
+    @field_validator("phone")
+    @classmethod
+    def v_phone(cls, v: str) -> str:
+        return _check_phone(v)
+
+
+class ReceiverRegisterRequest(BaseModel):
+    organization_name: str = Field(min_length=2, max_length=140)
+    name: str = Field(min_length=2, max_length=120)
+    email: str
+    phone: str
+    address: str = Field(min_length=5, max_length=240)
+    capacity_kg: float = Field(gt=0, le=5000)
+    storage_capabilities: list[str] = Field(min_length=1)
+    operating_hours: str = Field(min_length=3, max_length=60)
+    password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def v_email(cls, v: str) -> str:
+        return _check_email(v)
+
+    @field_validator("phone")
+    @classmethod
+    def v_phone(cls, v: str) -> str:
+        return _check_phone(v)
+
+
+class RiderRegisterRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: str
+    phone: str
+    address: str = Field(min_length=5, max_length=240)
+    vehicle_type: str = Field(min_length=2, max_length=60)
+    availability: Literal["AVAILABLE", "OFFLINE"] = "AVAILABLE"
+    password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def v_email(cls, v: str) -> str:
+        return _check_email(v)
+
+    @field_validator("phone")
+    @classmethod
+    def v_phone(cls, v: str) -> str:
+        return _check_phone(v)
+
+
+class DonationCreateRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=160)
+    category: str = Field(default="South Indian Tiffin")
+    quantity_kg: float = Field(gt=0, le=1000)
+    portions: int = Field(ge=1, le=2000)
+    storage_required: Literal["Ambient", "Refrigerated", "Hot-Held", "Frozen"] = "Hot-Held"
+    temp_c: float = Field(ge=-30, le=100, default=58.0)
+    pickup_address: str | None = None
+    pickup_window: str = Field(min_length=2, max_length=80)
+    expires_in_minutes: int = Field(ge=15, le=720, default=120)
+    urgency: Literal["Normal", "Soon"] = "Normal"
+    dietary_tags: list[str] = Field(default_factory=lambda: ["Pure Veg"])
+
+
+class DonationUpdateRequest(BaseModel):
+    title: str | None = None
+    category: str | None = None
+    quantity_kg: float | None = Field(default=None, gt=0, le=1000)
+    portions: int | None = Field(default=None, ge=1, le=2000)
+    storage_required: Literal["Ambient", "Refrigerated", "Hot-Held", "Frozen"] | None = None
+    pickup_window: str | None = None
+    expires_in_minutes: int | None = Field(default=None, ge=15, le=720)
+    urgency: Literal["Normal", "Soon"] | None = None
+    golden_hour: bool | None = None
+    dietary_tags: list[str] | None = None
+
+
+class ForecastRequest(BaseModel):
+    profile_id: str = "annapurna-udupi"
+    expected_attendance: int = Field(ge=10, le=2000, default=180)
+    day_of_week: str = "Friday"
+    safety_buffer_pct: float = Field(ge=0.0, le=20.0, default=5.0)
+    weather: Literal["Normal", "Monsoon", "Summer", "Rainy", "Hot"] = "Normal"
+
+
+class MatchRequest(BaseModel):
+    quantity_portions: int = Field(ge=1, le=500, default=32)
+    storage_required: Literal["Ambient", "Refrigerated", "Hot-Held", "Frozen"] = "Refrigerated"
+    expires_in_minutes: int = Field(ge=15, le=720, default=90)
+    pickup_time: str = "18:30"
+    dietary_tags: list[str] = Field(default_factory=lambda: ["Pure Veg"])
+    max_distance_km: float = Field(ge=1.0, le=50.0, default=12.0)
+
+
+class DeliveryStatusUpdate(BaseModel):
+    status: Literal["PICKED_UP", "IN_TRANSIT", "DELIVERED", "CLAIMED"]
+    temp_c: float | None = Field(default=None, ge=-30, le=100)
+
+
+class ConfirmReceiptRequest(BaseModel):
+    temp_c: float = Field(ge=-30, le=100)
+    note: str = Field(default="", max_length=240)
+
+
+class AdminReviewRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=240)
+
+
+class AdminUserStatusRequest(BaseModel):
+    status: Literal["ACTIVE", "SUSPENDED"]
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    organization_name: str | None = None
+    organization_type: str | None = None
+    capacity_kg: float | None = Field(default=None, gt=0, le=5000)
+    storage_capabilities: list[str] | None = None
+    operating_hours: str | None = None
+    dietary_focus: list[str] | None = None
+    vehicle_type: str | None = None
+    availability: Literal["AVAILABLE", "BUSY", "OFFLINE"] | None = None
+
+
+class WalkthroughRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    org: str = Field(min_length=2, max_length=120)
+    email: str
+    note: str = ""
+
+    @field_validator("email")
+    @classmethod
+    def v_email(cls, v: str) -> str:
+        return _check_email(v)
+
+
+class NewsletterRequest(BaseModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def v_email(cls, v: str) -> str:
+        return _check_email(v)
+
+
+# -------------------- Auth Router --------------------
+
+auth_router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+def _issue_auth_response(user: User) -> dict:
+    token = create_access_token(user.id, user.role)
+    portal_home = {
+        "DONOR": "/donor/dashboard",
+        "RECEIVER": "/receiver/dashboard",
+        "RIDER": "/rider/dashboard",
+        "ADMIN": "/admin/dashboard",
+    }[user.role]
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "redirect_url": portal_home,
+        "user": user.to_safe_dict(),
+    }
+
+
+class FirebaseRegisterRequest(BaseModel):
+    role: str = Field(default="DONOR")
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(default="")
+    address: str = Field(default="")
+    organization_name: str = Field(default="")
+    organization_type: str = Field(default="")
+    capacity_kg: float = Field(default=80.0, ge=0, le=5000)
+    storage_capabilities: list[str] = Field(default_factory=lambda: ["Ambient", "Refrigerated"])
+    operating_hours: str = Field(default="09:00 – 21:00")
+    vehicle_type: str = Field(default="Electric Scooter")
+    availability: Literal["AVAILABLE", "OFFLINE"] = "AVAILABLE"
+
+
+@auth_router.post("/firebase/register", status_code=201)
+def firebase_register(
+    payload: FirebaseRegisterRequest,
+    fb_claims: dict = Depends(get_verified_firebase_token),
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Connect a verified Firebase UID to a RescuePlate SQLite user profile.
+    - Blocks public ADMIN registration (403 Forbidden).
+    - Safe & idempotent on repeated registration calls.
+    - Links existing email records only when firebase_uid is unset; rejects conflicts (409).
+    """
+    requested_role = payload.role.strip().upper()
+    if requested_role == "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public Admin registration is not permitted.",
+        )
+    if requested_role not in ("DONOR", "RECEIVER", "RIDER"):
+        raise HTTPException(status_code=400, detail="Role must be DONOR, RECEIVER, or RIDER.")
+
+    uid = fb_claims["uid"]
+    email = (fb_claims.get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=400, detail="Firebase ID token is missing an email claim.")
+
+    # 1. Repeated registration with same Firebase UID -> return existing profile safely
+    existing_by_uid = db.query(User).filter(User.firebase_uid == uid).first()
+    if existing_by_uid:
+        return {"status": "already_linked", "user": existing_by_uid.to_safe_dict()}
+
+    # 2. Existing SQLite user with matching email -> link safely if unbound, reject if owned by another UID
+    existing_by_email = db.query(User).filter(User.email == email).first()
+    if existing_by_email:
+        if existing_by_email.firebase_uid and existing_by_email.firebase_uid != uid:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email is already linked to a different Firebase identity.",
+            )
+        existing_by_email.firebase_uid = uid
+        db.commit()
+        db.refresh(existing_by_email)
+        return {"status": "linked_existing", "user": existing_by_email.to_safe_dict()}
+
+    # 3. Create new profile (password stored as random non-reversible scrypt sentinel; auth handled by Firebase)
+    user = User(
+        id=f"usr-{requested_role.lower()}-{uuid.uuid4().hex[:8]}",
+        firebase_uid=uid,
+        name=payload.name.strip(),
+        email=email,
+        password_hash=hash_password(uuid.uuid4().hex + uuid.uuid4().hex),
+        phone=payload.phone.strip(),
+        address=payload.address.strip(),
+        role=requested_role,
+        status="ACTIVE",
+        organization_name=payload.organization_name.strip(),
+        organization_type=payload.organization_type.strip(),
+        capacity_kg=float(payload.capacity_kg) if requested_role == "RECEIVER" else 0.0,
+        capacity_used_kg=0.0,
+        storage_capabilities=json.dumps(payload.storage_capabilities) if requested_role == "RECEIVER" else "[]",
+        operating_hours=payload.operating_hours.strip() if requested_role == "RECEIVER" else "",
+        dietary_focus=json.dumps(["Pure Veg"]) if requested_role == "RECEIVER" else "[]",
+        vehicle_type=payload.vehicle_type.strip() if requested_role == "RIDER" else "",
+        availability=payload.availability if requested_role == "RIDER" else "AVAILABLE",
+    )
+    db.add(user)
+    _log_activity(db, user.id, requested_role, f"Firebase user registered: {user.name}", email)
+    for admin in db.query(User).filter(User.role == "ADMIN").all():
+        _notify(db, admin.id, "ADMIN", f"New {requested_role.title()} registered", f"{user.name} ({email}) joined via Firebase Auth.", "/admin/users")
+    db.commit()
+    db.refresh(user)
+    return {"status": "created", "user": user.to_safe_dict()}
+
+
+@auth_router.get("/firebase-config")
+def firebase_web_config() -> dict:
+    """Serve ONLY public Firebase Web App config keys (never service-account secrets)."""
+    return get_public_web_config()
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def v_email(cls, v: str) -> str:
+        return _check_email(v)
+
+
+@auth_router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest) -> dict:
+    """
+    Initiate password reset safely without enumerating whether an email exists.
+    When Firebase Admin is enabled and the account exists in Firebase Auth, generates a reset flow.
+    """
+    generate_password_reset_for_email(payload.email)
+    return {
+        "status": "ok",
+        "message": "If an account exists for this email, a password reset link has been triggered via Firebase Authentication.",
+    }
+
+
+class FirebaseGoogleAuthRequest(BaseModel):
+    expected_role: Literal["DONOR", "RECEIVER", "RIDER", "ADMIN"] = "DONOR"
+    auto_create: bool = True
+
+
+@auth_router.post("/firebase/google")
+def firebase_google_auth(
+    payload: FirebaseGoogleAuthRequest,
+    fb_claims: dict = Depends(get_verified_firebase_token),
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Authenticate or register via a verified Firebase Google Sign-In ID token.
+    - Existing user (by firebase_uid or unbound email): verifies role & ACTIVE status.
+    - New Google user on DONOR/RECEIVER/RIDER portal: creates profile automatically.
+    - New Google user on ADMIN portal: strictly rejected (403 Forbidden).
+    """
+    uid = fb_claims["uid"]
+    email = (fb_claims.get("email") or "").strip().lower()
+    display_name = (fb_claims.get("name") or email.split("@")[0] or "User").strip()
+    if not email:
+        raise HTTPException(status_code=400, detail="Google account did not provide an email address.")
+
+    user = db.query(User).filter(User.firebase_uid == uid).first()
+
+    if not user:
+        by_email = db.query(User).filter(User.email == email).first()
+        if by_email:
+            if by_email.firebase_uid and by_email.firebase_uid != uid:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This email is already linked to a different Firebase account.",
+                )
+            by_email.firebase_uid = uid
+            db.commit()
+            db.refresh(by_email)
+            user = by_email
+
+    if user:
+        if user.status != "ACTIVE":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account is suspended. Contact platform admin.")
+        if payload.expected_role and user.role != payload.expected_role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"This Google account belongs to the {user.role.title()} Portal. Please sign in from /{user.role.lower()}/login.",
+            )
+        return _issue_auth_response(user)
+
+    # New user: block public ADMIN creation!
+    if payload.expected_role == "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No authorized Admin account exists for this Google email.",
+        )
+    if not payload.auto_create:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found. Please register first.")
+
+    role = payload.expected_role  # strictly DONOR, RECEIVER, or RIDER
+    user = User(
+        id=f"usr-{role.lower()}-{uuid.uuid4().hex[:8]}",
+        firebase_uid=uid,
+        name=display_name,
+        email=email,
+        password_hash=hash_password(uuid.uuid4().hex + uuid.uuid4().hex),
+        phone="",
+        address="Bengaluru",
+        role=role,
+        status="ACTIVE",
+        organization_name=display_name if role in ("DONOR", "RECEIVER") else "",
+        organization_type="Restaurant" if role == "DONOR" else ("NGO / Orphanage" if role == "RECEIVER" else ""),
+        capacity_kg=80.0 if role == "RECEIVER" else 0.0,
+        capacity_used_kg=0.0,
+        storage_capabilities=json.dumps(["Ambient", "Refrigerated"]) if role == "RECEIVER" else "[]",
+        operating_hours="09:00 – 21:00" if role == "RECEIVER" else "",
+        dietary_focus=json.dumps(["Pure Veg"]) if role == "RECEIVER" else "[]",
+        vehicle_type="Electric Scooter" if role == "RIDER" else "",
+        availability="AVAILABLE",
+    )
+    db.add(user)
+    _log_activity(db, user.id, role, f"New {role.title()} signed in with Google", email)
+    for admin in db.query(User).filter(User.role == "ADMIN").all():
+        _notify(db, admin.id, "ADMIN", f"New {role.title()} via Google", f"{display_name} ({email}) joined.", "/admin/users")
+    db.commit()
+    db.refresh(user)
+    return _issue_auth_response(user)
+
+
+def _normalize_phone_digits(raw: str) -> str:
+    return re.sub(r"\D", "", raw or "")
+
+
+def _find_user_by_phone(db: Session, phone_number: str) -> User | None:
+    target_digits = _normalize_phone_digits(phone_number)
+    if len(target_digits) < 10:
+        return None
+    target_last10 = target_digits[-10:]
+    matches: list[User] = []
+    for candidate in db.query(User).filter(User.phone != "").all():
+        cand_digits = _normalize_phone_digits(candidate.phone)
+        if not cand_digits:
+            continue
+        if cand_digits == target_digits or (len(cand_digits) >= 10 and cand_digits[-10:] == target_last10):
+            matches.append(candidate)
+    if len(matches) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Multiple accounts share this mobile number. Please sign in with email or Google first.",
+        )
+    return matches[0] if matches else None
+
+
+class FirebasePhoneAuthRequest(BaseModel):
+    expected_role: Literal["DONOR", "RECEIVER", "RIDER", "ADMIN"] = "DONOR"
+    auto_create: bool = True
+    name: str | None = Field(default=None, max_length=120)
+
+
+@auth_router.post("/firebase/phone")
+def firebase_phone_auth(
+    payload: FirebasePhoneAuthRequest,
+    fb_claims: dict = Depends(get_verified_firebase_token),
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    Authenticate or register via a verified Firebase Phone OTP ID token.
+    - Existing user (by firebase_uid or unbound normalized phone): verifies role & ACTIVE status.
+    - New phone user on DONOR/RECEIVER/RIDER portal: creates profile automatically.
+    - New phone user on ADMIN portal: strictly rejected (403 Forbidden).
+    """
+    uid = fb_claims["uid"]
+    phone_number = (fb_claims.get("phone_number") or "").strip()
+    if not phone_number:
+        raise HTTPException(status_code=400, detail="Firebase ID token is missing a verified mobile number.")
+
+    user = db.query(User).filter(User.firebase_uid == uid).first()
+
+    if not user:
+        by_phone = _find_user_by_phone(db, phone_number)
+        if by_phone:
+            if by_phone.firebase_uid and by_phone.firebase_uid != uid:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This mobile number is already linked to a different Firebase account.",
+                )
+            by_phone.firebase_uid = uid
+            db.commit()
+            db.refresh(by_phone)
+            user = by_phone
+
+    if user:
+        if user.status != "ACTIVE":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account is suspended. Contact platform admin.")
+        if payload.expected_role and user.role != payload.expected_role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"This mobile number belongs to the {user.role.title()} Portal. Please sign in from /{user.role.lower()}/login.",
+            )
+        return _issue_auth_response(user)
+
+    # New user: block public ADMIN creation!
+    if payload.expected_role == "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No authorized Admin account exists for this mobile number.",
+        )
+    if not payload.auto_create:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found. Please register first.")
+
+    role = payload.expected_role  # strictly DONOR, RECEIVER, or RIDER
+    digits = _normalize_phone_digits(phone_number)
+    last4 = digits[-4:] if len(digits) >= 4 else digits
+    display_name = (payload.name or "").strip() or f"Mobile Partner ({last4})"
+    synth_email = f"phone_{digits}@phone.rescueplate.local"
+    if db.query(User).filter(User.email == synth_email).first():
+        synth_email = f"phone_{digits}_{uuid.uuid4().hex[:6]}@phone.rescueplate.local"
+
+    user = User(
+        id=f"usr-{role.lower()}-{uuid.uuid4().hex[:8]}",
+        firebase_uid=uid,
+        name=display_name,
+        email=synth_email,
+        password_hash=hash_password(uuid.uuid4().hex + uuid.uuid4().hex),
+        phone=phone_number,
+        address="Bengaluru",
+        role=role,
+        status="ACTIVE",
+        organization_name=display_name if role in ("DONOR", "RECEIVER") else "",
+        organization_type="Restaurant" if role == "DONOR" else ("NGO / Orphanage" if role == "RECEIVER" else ""),
+        capacity_kg=80.0 if role == "RECEIVER" else 0.0,
+        capacity_used_kg=0.0,
+        storage_capabilities=json.dumps(["Ambient", "Refrigerated"]) if role == "RECEIVER" else "[]",
+        operating_hours="09:00 – 21:00" if role == "RECEIVER" else "",
+        dietary_focus=json.dumps(["Pure Veg"]) if role == "RECEIVER" else "[]",
+        vehicle_type="Electric Scooter" if role == "RIDER" else "",
+        availability="AVAILABLE",
+    )
+    db.add(user)
+    _log_activity(db, user.id, role, f"New {role.title()} signed in with mobile number", phone_number)
+    for admin in db.query(User).filter(User.role == "ADMIN").all():
+        _notify(db, admin.id, "ADMIN", f"New {role.title()} via Mobile OTP", f"{display_name} ({phone_number}) joined.", "/admin/users")
+    db.commit()
+    db.refresh(user)
+    return _issue_auth_response(user)
+
+
+@auth_router.post("/login")
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
+    user = db.query(User).filter(User.email == payload.email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    if user.status != "ACTIVE":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account is suspended. Contact platform admin.")
+    if payload.expected_role and user.role != payload.expected_role.upper():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"This account belongs to the {user.role.title()} Portal. Please sign in from the {user.role.title()} login page.",
+        )
+    return _issue_auth_response(user)
+
+
+@auth_router.post("/register/donor", status_code=201)
+def register_donor(payload: DonorRegisterRequest, db: Session = Depends(get_db)) -> dict:
+    if payload.password != payload.confirm_password:
+        raise HTTPException(status_code=400, detail="Passwords do not match.")
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    # Role is ALWAYS forced server-side to DONOR
+    user = User(
+        id=f"usr-donor-{uuid.uuid4().hex[:8]}",
+        name=payload.name.strip(),
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        phone=payload.phone,
+        address=payload.address.strip(),
+        role="DONOR",
+        status="ACTIVE",
+        organization_name=payload.organization_name.strip(),
+        organization_type=payload.organization_type.strip(),
+    )
+    db.add(user)
+    _log_activity(db, user.id, "DONOR", f"New Donor registered: {user.organization_name}", user.address)
+    for admin in db.query(User).filter(User.role == "ADMIN").all():
+        _notify(db, admin.id, "ADMIN", "New donor registered", f"{user.organization_name} ({user.email}) joined.", "/admin/users")
+    db.commit()
+    return _issue_auth_response(user)
+
+
+@auth_router.post("/register/receiver", status_code=201)
+def register_receiver(payload: ReceiverRegisterRequest, db: Session = Depends(get_db)) -> dict:
+    if payload.password != payload.confirm_password:
+        raise HTTPException(status_code=400, detail="Passwords do not match.")
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    # Role is ALWAYS forced server-side to RECEIVER
+    user = User(
+        id=f"usr-rec-{uuid.uuid4().hex[:8]}",
+        name=payload.name.strip(),
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        phone=payload.phone,
+        address=payload.address.strip(),
+        role="RECEIVER",
+        status="ACTIVE",
+        organization_name=payload.organization_name.strip(),
+        organization_type="NGO / Orphanage",
+        capacity_kg=float(payload.capacity_kg),
+        capacity_used_kg=0.0,
+        storage_capabilities=json.dumps(payload.storage_capabilities),
+        operating_hours=payload.operating_hours.strip(),
+        dietary_focus=json.dumps(["Pure Veg"]),
+    )
+    db.add(user)
+    _log_activity(db, user.id, "RECEIVER", f"New Receiver registered: {user.organization_name}", f"Capacity: {user.capacity_kg} kg")
+    for admin in db.query(User).filter(User.role == "ADMIN").all():
+        _notify(db, admin.id, "ADMIN", "New receiver registered", f"{user.organization_name} joined ({user.capacity_kg} kg capacity).", "/admin/users")
+    db.commit()
+    return _issue_auth_response(user)
+
+
+@auth_router.post("/register/rider", status_code=201)
+def register_rider(payload: RiderRegisterRequest, db: Session = Depends(get_db)) -> dict:
+    if payload.password != payload.confirm_password:
+        raise HTTPException(status_code=400, detail="Passwords do not match.")
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    # Role is ALWAYS forced server-side to RIDER
+    user = User(
+        id=f"usr-rid-{uuid.uuid4().hex[:8]}",
+        name=payload.name.strip(),
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        phone=payload.phone,
+        address=payload.address.strip(),
+        role="RIDER",
+        status="ACTIVE",
+        vehicle_type=payload.vehicle_type.strip(),
+        availability=payload.availability,
+    )
+    db.add(user)
+    _log_activity(db, user.id, "RIDER", f"New Rider registered: {user.name}", user.vehicle_type)
+    for admin in db.query(User).filter(User.role == "ADMIN").all():
+        _notify(db, admin.id, "ADMIN", "New rider registered", f"{user.name} ({user.vehicle_type}) joined.", "/admin/users")
+    db.commit()
+    return _issue_auth_response(user)
+
+
+@auth_router.get("/me")
+def me(current_user: User = Depends(get_current_user)) -> dict:
+    return current_user.to_safe_dict()
+
+
+@auth_router.post("/logout")
+def logout() -> dict:
+    return {"status": "logged_out", "message": "Client session cleared. Token discarded."}
+
+
+# -------------------- Donor Router (/api/donor/*) --------------------
+
+donor_router = APIRouter(prefix="/api/donor", tags=["Donor Portal"])
+
+
+@donor_router.get("/dashboard")
+def donor_dashboard(user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    mine = db.query(Donation).filter(Donation.donor_id == user.id).order_by(Donation.created_at.desc()).all()
+    delivered = [d for d in mine if d.status == "DELIVERED"]
+    active = [d for d in mine if d.status in ("AVAILABLE", "CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "REVIEW_REQUIRED")]
+    plates_rescued = sum(d.portions for d in delivered)
+    kg_rescued = round(sum(d.quantity_kg for d in delivered), 1)
+    unread = db.query(Notification).filter(Notification.user_id == user.id, Notification.is_read.is_(False)).count()
+
+    return {
+        "user": user.to_safe_dict(),
+        "kpis": {
+            "total_donations": len(mine),
+            "active_donations": len(active),
+            "delivered_count": len(delivered),
+            "plates_rescued": plates_rescued,
+            "kg_rescued": kg_rescued,
+            "est_value_inr": plates_rescued * 120,
+            "unread_notifications": unread,
+        },
+        "recent_donations": [_serialize_donation(d, db, "DONOR") for d in mine[:6]],
+    }
+
+
+@donor_router.get("/donations")
+def donor_list_donations(user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Donation).filter(Donation.donor_id == user.id).order_by(Donation.created_at.desc()).all()
+    return {"donations": [_serialize_donation(d, db, "DONOR") for d in rows]}
+
+
+@donor_router.get("/donations/{donation_id}")
+def donor_get_donation(donation_id: str, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.donor_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    return _serialize_donation(d, db, "DONOR")
+
+
+@donor_router.post("/donations", status_code=201)
+def donor_create_donation(payload: DonationCreateRequest, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    # Large donations (> 80 kg) require operational Admin review before becoming public
+    needs_review = payload.quantity_kg > 80.0
+    don_status = "REVIEW_REQUIRED" if needs_review else "AVAILABLE"
+
+    d = Donation(
+        id=_new_don_id(db),
+        donor_id=user.id,
+        title=payload.title.strip(),
+        category=payload.category,
+        quantity_kg=payload.quantity_kg,
+        portions=payload.portions,
+        storage_required=payload.storage_required,
+        temp_c=payload.temp_c,
+        pickup_address=(payload.pickup_address or user.address).strip(),
+        pickup_window=payload.pickup_window.strip(),
+        expires_in_minutes=payload.expires_in_minutes,
+        urgency=payload.urgency,
+        dietary_tags=json.dumps(payload.dietary_tags or ["Pure Veg"]),
+        status=don_status,
+        is_flagged=needs_review,
+        flag_reason="Large quantity (>80 kg) requires operational admin review." if needs_review else "",
+        created_at=_utcnow(),
+        updated_at=_utcnow(),
+    )
+    db.add(d)
+    _notify(db, user.id, "DONOR", f"Donation submitted: {d.id}", f"{d.title} ({d.quantity_kg} kg) is now {d.status.replace('_', ' ').title()}.", "/donor/donations")
+    if needs_review:
+        for admin in db.query(User).filter(User.role == "ADMIN").all():
+            _notify(db, admin.id, "ADMIN", "Donation requires review", f"{d.id} ({d.quantity_kg} kg) from {user.organization_name} awaits operational review.", "/admin/donations")
+    else:
+        for rec in db.query(User).filter(User.role == "RECEIVER", User.status == "ACTIVE").all():
+            _notify(db, rec.id, "RECEIVER", "New eligible donation available", f"{d.title} ({d.portions} plates) listed by {user.organization_name}.", "/receiver/available-food")
+    _log_activity(db, user.id, "DONOR", f"{user.organization_name} created {d.id}", f"{d.title} · {d.status}")
+    db.commit()
+    db.refresh(d)
+    return _serialize_donation(d, db, "DONOR")
+
+
+@donor_router.patch("/donations/{donation_id}")
+def donor_update_donation(donation_id: str, payload: DonationUpdateRequest, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.donor_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    if d.status not in ("PENDING", "REVIEW_REQUIRED", "AVAILABLE"):
+        raise HTTPException(status_code=409, detail=f"Cannot edit donation in status '{d.status}'.")
+
+    data = payload.model_dump(exclude_none=True)
+    if "dietary_tags" in data:
+        d.dietary_tags = json.dumps(data.pop("dietary_tags"))
+    for k, v in data.items():
+        setattr(d, k, v)
+    d.updated_at = _utcnow()
+    db.commit()
+    db.refresh(d)
+    return _serialize_donation(d, db, "DONOR")
+
+
+@donor_router.post("/donations/{donation_id}/cancel")
+def donor_cancel_donation(donation_id: str, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.donor_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    if d.status not in ("PENDING", "REVIEW_REQUIRED", "AVAILABLE", "CLAIMED"):
+        raise HTTPException(status_code=409, detail=f"Cannot cancel donation in status '{d.status}'.")
+    if d.receiver_id:
+        rec = db.query(User).filter(User.id == d.receiver_id).first()
+        if rec:
+            rec.capacity_used_kg = max(0.0, float(rec.capacity_used_kg or 0) - float(d.quantity_kg))
+            _notify(db, rec.id, "RECEIVER", f"Donation {d.id} cancelled", f"{user.organization_name} cancelled this donation.", "/receiver/claims")
+    d.status = "CANCELLED"
+    d.updated_at = _utcnow()
+    db.commit()
+    return _serialize_donation(d, db, "DONOR")
+
+
+@donor_router.post("/forecast")
+def donor_forecast(payload: ForecastRequest, user: User = Depends(require_donor())) -> dict:
+    profile = FORECAST_PROFILES.get(payload.profile_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Forecast profile not found.")
+    res = forecast_food_demand(
+        history=profile["history"],
+        expected_attendance=payload.expected_attendance,
+        day_of_week=payload.day_of_week,
+        safety_buffer_pct=payload.safety_buffer_pct,
+        weather=payload.weather,
+    )
+    res["profile"] = {"id": profile["id"], "name": profile["name"], "meal_type": profile["meal_type"]}
+    return res
+
+
+@donor_router.post("/match-ngos")
+def donor_match_ngos(payload: MatchRequest, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    receivers = db.query(User).filter(User.role == "RECEIVER").all()
+    ngo_dicts = [_ngo_user_to_match_dict(r) for r in receivers]
+    return match_ngos(
+        ngos=ngo_dicts,
+        quantity_portions=payload.quantity_portions,
+        storage_required=payload.storage_required,
+        expires_in_minutes=payload.expires_in_minutes,
+        pickup_time=payload.pickup_time,
+        dietary_tags=payload.dietary_tags,
+        max_distance_km=payload.max_distance_km,
+    )
+
+
+@donor_router.get("/profile")
+def donor_get_profile(user: User = Depends(require_donor())) -> dict:
+    return user.to_safe_dict()
+
+
+@donor_router.put("/profile")
+def donor_update_profile(payload: ProfileUpdateRequest, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    for field in ("name", "phone", "address", "organization_name", "organization_type"):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(user, field, val.strip())
+    db.commit()
+    db.refresh(user)
+    return user.to_safe_dict()
+
+
+@donor_router.get("/notifications")
+def donor_notifications(user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Notification).filter(Notification.user_id == user.id).order_by(Notification.created_at.desc()).limit(30).all()
+    return {"notifications": [n.to_dict() for n in rows]}
+
+
+@donor_router.post("/notifications/mark-all-read")
+def donor_mark_all_read(user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    db.query(Notification).filter(Notification.user_id == user.id).update({"is_read": True})
+    db.commit()
+    return {"status": "ok"}
+
+
+@donor_router.post("/notifications/{notif_id}/read")
+def donor_mark_read(notif_id: str, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
+    n = db.query(Notification).filter(Notification.id == notif_id, Notification.user_id == user.id).first()
+    if not n:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    n.is_read = True
+    db.commit()
+    return {"status": "ok"}
+
+
+# -------------------- Receiver Router (/api/receiver/*) --------------------
+
+receiver_router = APIRouter(prefix="/api/receiver", tags=["Receiver Portal"])
+
+
+@receiver_router.get("/dashboard")
+def receiver_dashboard(user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    avail_count = db.query(Donation).filter(Donation.status == "AVAILABLE").count()
+    my_claims = db.query(Donation).filter(Donation.receiver_id == user.id).order_by(Donation.updated_at.desc()).all()
+    delivered_kg = round(sum(d.quantity_kg for d in my_claims if d.status == "DELIVERED"), 1)
+    unread = db.query(Notification).filter(Notification.user_id == user.id, Notification.is_read.is_(False)).count()
+    return {
+        "user": user.to_safe_dict(),
+        "kpis": {
+            "available_donations": avail_count,
+            "active_claims": sum(1 for d in my_claims if d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT")),
+            "delivered_claims": sum(1 for d in my_claims if d.status == "DELIVERED"),
+            "received_kg": delivered_kg,
+            "capacity_remaining_kg": max(0.0, round(float(user.capacity_kg or 0) - float(user.capacity_used_kg or 0), 1)),
+            "unread_notifications": unread,
+        },
+        "recent_claims": [_serialize_donation(d, db, "RECEIVER", assigned_to_viewer=True) for d in my_claims[:5]],
+    }
+
+
+@receiver_router.get("/available-food")
+def receiver_available_food(user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Donation).filter(Donation.status == "AVAILABLE").order_by(Donation.created_at.desc()).all()
+    return {"donations": [_serialize_donation(d, db, "RECEIVER", assigned_to_viewer=False) for d in rows]}
+
+
+@receiver_router.post("/donations/{donation_id}/claim")
+def receiver_claim_donation(donation_id: str, user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    if d.status == "EXPIRED":
+        raise HTTPException(status_code=409, detail="This donation has expired and cannot be claimed.")
+
+    # Atomic conditional update prevents duplicate claims
+    stmt = (
+        update(Donation)
+        .where(Donation.id == donation_id, Donation.status == "AVAILABLE")
+        .values(status="CLAIMED", receiver_id=user.id, updated_at=_utcnow())
+    )
+    res = db.execute(stmt)
+    if res.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Donation already '{d.status}' and cannot be claimed again.")
+
+    user.capacity_used_kg = min(float(user.capacity_kg or 500), float(user.capacity_used_kg or 0) + float(d.quantity_kg))
+    _notify(db, user.id, "RECEIVER", f"Claim successful: {d.id}", f"Reserved {d.title} ({d.portions} plates).", "/receiver/claims")
+    _notify(db, d.donor_id, "DONOR", f"Donation claimed: {d.id}", f"{user.organization_name} claimed your {d.title}.", "/donor/donations")
+    for rider in db.query(User).filter(User.role == "RIDER", User.status == "ACTIVE").all():
+        _notify(db, rider.id, "RIDER", "New delivery task available", f"{d.id}: {d.quantity_kg} kg ready for pickup.", "/rider/tasks")
+    _log_activity(db, user.id, "RECEIVER", f"{user.organization_name} claimed {d.id}", f"{d.portions} plates")
+    db.commit()
+
+    refreshed = db.query(Donation).filter(Donation.id == donation_id).first()
+    return _serialize_donation(refreshed, db, "RECEIVER", assigned_to_viewer=True)
+
+
+@receiver_router.post("/donations/{donation_id}/release")
+def receiver_release_claim(donation_id: str, user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.receiver_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    stmt = (
+        update(Donation)
+        .where(Donation.id == donation_id, Donation.receiver_id == user.id, Donation.status == "CLAIMED")
+        .values(status="AVAILABLE", receiver_id=None, updated_at=_utcnow())
+    )
+    res = db.execute(stmt)
+    if res.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Only unclaimed-by-rider CLAIMED donations can be released.")
+    user.capacity_used_kg = max(0.0, float(user.capacity_used_kg or 0) - float(d.quantity_kg))
+    db.commit()
+    refreshed = db.query(Donation).filter(Donation.id == donation_id).first()
+    return _serialize_donation(refreshed, db, "RECEIVER", assigned_to_viewer=False)
+
+
+@receiver_router.get("/claims")
+def receiver_list_claims(user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Donation).filter(Donation.receiver_id == user.id).order_by(Donation.updated_at.desc()).all()
+    return {"claims": [_serialize_donation(d, db, "RECEIVER", assigned_to_viewer=True) for d in rows]}
+
+
+@receiver_router.get("/claims/{donation_id}")
+def receiver_get_claim(donation_id: str, user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.receiver_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    return _serialize_donation(d, db, "RECEIVER", assigned_to_viewer=True)
+
+
+@receiver_router.post("/claims/{donation_id}/confirm-receipt")
+def receiver_confirm_receipt(donation_id: str, payload: ConfirmReceiptRequest, user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.receiver_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    if d.status != "DELIVERED":
+        raise HTTPException(status_code=409, detail=f"Receipt can only be confirmed after delivery (current: '{d.status}').")
+    d.delivery_temp_c = payload.temp_c
+    d.receipt_note = payload.note.strip()
+    d.updated_at = _utcnow()
+    user.capacity_used_kg = max(0.0, float(user.capacity_used_kg or 0) - float(d.quantity_kg))
+    _notify(db, d.donor_id, "DONOR", f"Receipt confirmed: {d.id}", f"{user.organization_name} confirmed arrival at {payload.temp_c}°C.", "/donor/donations")
+    db.commit()
+    return _serialize_donation(d, db, "RECEIVER", assigned_to_viewer=True)
+
+
+@receiver_router.get("/profile")
+def receiver_get_profile(user: User = Depends(require_receiver())) -> dict:
+    return user.to_safe_dict()
+
+
+@receiver_router.put("/profile")
+def receiver_update_profile(payload: ProfileUpdateRequest, user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    for field in ("name", "phone", "address", "organization_name", "operating_hours"):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(user, field, val.strip())
+    if payload.capacity_kg is not None:
+        user.capacity_kg = float(payload.capacity_kg)
+    if payload.storage_capabilities is not None:
+        user.storage_capabilities = json.dumps(payload.storage_capabilities)
+    if payload.dietary_focus is not None:
+        user.dietary_focus = json.dumps(payload.dietary_focus)
+    db.commit()
+    db.refresh(user)
+    return user.to_safe_dict()
+
+
+@receiver_router.get("/notifications")
+def receiver_notifications(user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Notification).filter(Notification.user_id == user.id).order_by(Notification.created_at.desc()).limit(30).all()
+    return {"notifications": [n.to_dict() for n in rows]}
+
+
+@receiver_router.post("/notifications/mark-all-read")
+def receiver_mark_all_read(user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    db.query(Notification).filter(Notification.user_id == user.id).update({"is_read": True})
+    db.commit()
+    return {"status": "ok"}
+
+
+@receiver_router.post("/notifications/{notif_id}/read")
+def receiver_mark_read(notif_id: str, user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+    n = db.query(Notification).filter(Notification.id == notif_id, Notification.user_id == user.id).first()
+    if not n:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    n.is_read = True
+    db.commit()
+    return {"status": "ok"}
+
+
+# -------------------- Rider Router (/api/rider/*) --------------------
+
+rider_router = APIRouter(prefix="/api/rider", tags=["Rider Portal"])
+
+
+@rider_router.get("/dashboard")
+def rider_dashboard(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    open_tasks = db.query(Donation).filter(Donation.status == "CLAIMED", Donation.rider_id.is_(None)).count()
+    my_active = db.query(Donation).filter(Donation.rider_id == user.id, Donation.status.in_(("RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"))).all()
+    my_done = db.query(Donation).filter(Donation.rider_id == user.id, Donation.status == "DELIVERED").all()
+    unread = db.query(Notification).filter(Notification.user_id == user.id, Notification.is_read.is_(False)).count()
+    return {
+        "user": user.to_safe_dict(),
+        "kpis": {
+            "open_tasks": open_tasks,
+            "active_deliveries": len(my_active),
+            "completed_deliveries": len(my_done),
+            "kg_delivered": round(sum(d.quantity_kg for d in my_done), 1),
+            "unread_notifications": unread,
+        },
+        "active": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=True) for d in my_active],
+    }
+
+
+@rider_router.get("/tasks")
+def rider_list_tasks(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Donation).filter(Donation.status == "CLAIMED", Donation.rider_id.is_(None)).order_by(Donation.updated_at.desc()).all()
+    return {"tasks": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=False) for d in rows]}
+
+
+@rider_router.post("/tasks/{donation_id}/accept")
+def rider_accept_task(donation_id: str, user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Delivery task not found.")
+
+    # Atomic conditional update prevents multiple riders accepting the same task
+    stmt = (
+        update(Donation)
+        .where(Donation.id == donation_id, Donation.status == "CLAIMED", Donation.rider_id.is_(None))
+        .values(status="RIDER_ASSIGNED", rider_id=user.id, updated_at=_utcnow())
+    )
+    res = db.execute(stmt)
+    if res.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Task already assigned or unavailable.")
+
+    _notify(db, user.id, "RIDER", f"Task assigned: {d.id}", f"Pick up {d.quantity_kg} kg at {d.pickup_window}.", "/rider/active-delivery")
+    _notify(db, d.donor_id, "DONOR", f"Rider assigned for {d.id}", f"{user.name} ({user.vehicle_type}) is assigned.", "/donor/donations")
+    if d.receiver_id:
+        _notify(db, d.receiver_id, "RECEIVER", f"Rider assigned for {d.id}", f"{user.name} will deliver your claimed food.", "/receiver/claims")
+    _log_activity(db, user.id, "RIDER", f"{user.name} accepted {d.id}", f"{d.quantity_kg} kg delivery")
+    db.commit()
+
+    refreshed = db.query(Donation).filter(Donation.id == donation_id).first()
+    return _serialize_donation(refreshed, db, "RIDER", assigned_to_viewer=True)
+
+
+@rider_router.get("/active-delivery")
+def rider_active_delivery(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Donation).filter(Donation.rider_id == user.id, Donation.status.in_(("RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"))).order_by(Donation.updated_at.desc()).all()
+    return {"deliveries": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=True) for d in rows]}
+
+
+@rider_router.get("/history")
+def rider_history(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Donation).filter(Donation.rider_id == user.id, Donation.status == "DELIVERED").order_by(Donation.updated_at.desc()).all()
+    return {"history": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=True) for d in rows]}
+
+
+@rider_router.post("/deliveries/{donation_id}/status")
+def rider_update_delivery_status(donation_id: str, payload: DeliveryStatusUpdate, user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.rider_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Assigned delivery not found.")
+
+    allowed_transitions = {
+        "RIDER_ASSIGNED": {"PICKED_UP", "CLAIMED"},
+        "PICKED_UP": {"IN_TRANSIT"},
+        "IN_TRANSIT": {"DELIVERED"},
+    }
+    if payload.status not in allowed_transitions.get(d.status, set()):
+        raise HTTPException(status_code=409, detail=f"Invalid transition: '{d.status}' -> '{payload.status}'.")
+
+    d.status = payload.status
+    d.updated_at = _utcnow()
+    if payload.status == "CLAIMED":
+        d.rider_id = None
+    elif payload.status == "PICKED_UP":
+        if payload.temp_c is not None:
+            d.pickup_temp_c = payload.temp_c
+        _notify(db, d.donor_id, "DONOR", f"Food picked up: {d.id}", f"{user.name} picked up your donation.", "/donor/donations")
+        if d.receiver_id:
+            _notify(db, d.receiver_id, "RECEIVER", f"Food picked up: {d.id}", f"{user.name} picked up your batch.", "/receiver/claims")
+    elif payload.status == "DELIVERED":
+        if payload.temp_c is not None:
+            d.delivery_temp_c = payload.temp_c
+        _notify(db, d.donor_id, "DONOR", f"Food delivered: {d.id}", "Your donation has reached the receiver organization.", "/donor/donations")
+        if d.receiver_id:
+            _notify(db, d.receiver_id, "RECEIVER", f"Delivery completed: {d.id}", "Please confirm receipt in your Claims tab.", "/receiver/claims")
+        for admin in db.query(User).filter(User.role == "ADMIN").all():
+            _notify(db, admin.id, "ADMIN", f"Delivery completed: {d.id}", f"{user.name} delivered {d.quantity_kg} kg.", "/admin/deliveries")
+
+    _log_activity(db, user.id, "RIDER", f"{user.name} marked {d.id} as {d.status}", f"{d.quantity_kg} kg")
+    db.commit()
+    db.refresh(d)
+    return _serialize_donation(d, db, "RIDER", assigned_to_viewer=(d.rider_id == user.id))
+
+
+@rider_router.get("/profile")
+def rider_get_profile(user: User = Depends(require_rider())) -> dict:
+    return user.to_safe_dict()
+
+
+@rider_router.put("/profile")
+def rider_update_profile(payload: ProfileUpdateRequest, user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    for field in ("name", "phone", "address", "vehicle_type"):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(user, field, val.strip())
+    if payload.availability is not None:
+        user.availability = payload.availability
+    db.commit()
+    db.refresh(user)
+    return user.to_safe_dict()
+
+
+@rider_router.get("/notifications")
+def rider_notifications(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Notification).filter(Notification.user_id == user.id).order_by(Notification.created_at.desc()).limit(30).all()
+    return {"notifications": [n.to_dict() for n in rows]}
+
+
+@rider_router.post("/notifications/mark-all-read")
+def rider_mark_all_read(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    db.query(Notification).filter(Notification.user_id == user.id).update({"is_read": True})
+    db.commit()
+    return {"status": "ok"}
+
+
+@rider_router.post("/notifications/{notif_id}/read")
+def rider_mark_read(notif_id: str, user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
+    n = db.query(Notification).filter(Notification.id == notif_id, Notification.user_id == user.id).first()
+    if not n:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    n.is_read = True
+    db.commit()
+    return {"status": "ok"}
+
+
+# -------------------- Admin Router (/api/admin/*) --------------------
+
+admin_router = APIRouter(prefix="/api/admin", tags=["Admin Portal"])
+
+
+@admin_router.get("/dashboard")
+def admin_dashboard(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    users = db.query(User).all()
+    dons = db.query(Donation).all()
+    return {
+        "user": user.to_safe_dict(),
+        "disclaimer": "Admin operational review is not a food safety certification.",
+        "kpis": {
+            "total_users": len(users),
+            "donors": sum(1 for u in users if u.role == "DONOR"),
+            "receivers": sum(1 for u in users if u.role == "RECEIVER"),
+            "riders": sum(1 for u in users if u.role == "RIDER"),
+            "total_donations": len(dons),
+            "review_required": sum(1 for d in dons if d.status == "REVIEW_REQUIRED"),
+            "active_deliveries": sum(1 for d in dons if d.status in ("RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT")),
+            "delivered_kg": round(sum(d.quantity_kg for d in dons if d.status == "DELIVERED"), 1),
+        },
+        "recent_activity": [
+            {"role": a.role, "title": a.title, "desc": a.description, "created_at": a.created_at}
+            for a in db.query(ActivityLog).order_by(ActivityLog.id.desc()).limit(8).all()
+        ],
+    }
+
+
+@admin_router.get("/users")
+def admin_list_users(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(User).order_by(User.role.asc(), User.created_at.desc()).all()
+    return {"users": [u.to_safe_dict() for u in rows]}
+
+
+@admin_router.patch("/users/{target_user_id}/status")
+def admin_update_user_status(target_user_id: str, payload: AdminUserStatusRequest, user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    if target_user_id == user.id and payload.status == "SUSPENDED":
+        raise HTTPException(status_code=400, detail="Admin accounts cannot suspend themselves.")
+    target = db.query(User).filter(User.id == target_user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    target.status = payload.status
+    _log_activity(db, user.id, "ADMIN", f"Set {target.email} to {payload.status}", f"Role: {target.role}")
+    db.commit()
+    return target.to_safe_dict()
+
+
+@admin_router.get("/donations")
+def admin_list_donations(status_filter: str | None = Query(default=None, alias="status"), user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    q = db.query(Donation)
+    if status_filter and status_filter != "ALL":
+        q = q.filter(Donation.status == status_filter)
+    rows = q.order_by(Donation.created_at.desc()).all()
+    return {"donations": [_serialize_donation(d, db, "ADMIN") for d in rows]}
+
+
+@admin_router.post("/donations/{donation_id}/review")
+def admin_review_donation(donation_id: str, payload: AdminReviewRequest, user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    d = db.query(Donation).filter(Donation.id == donation_id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Donation not found.")
+    if d.status not in ("REVIEW_REQUIRED", "PENDING"):
+        raise HTTPException(status_code=409, detail=f"Donation '{d.status}' is not awaiting review.")
+
+    if payload.decision == "approve":
+        d.status = "AVAILABLE"
+        d.is_flagged = False
+        for rec in db.query(User).filter(User.role == "RECEIVER", User.status == "ACTIVE").all():
+            _notify(db, rec.id, "RECEIVER", "Reviewed donation now available", f"{d.title} ({d.portions} plates) is open for claiming.", "/receiver/available-food")
+    else:
+        d.status = "REJECTED"
+    d.review_note = payload.note.strip() or "Operational review completed (not a food safety certification)."
+    d.updated_at = _utcnow()
+    _notify(db, d.donor_id, "DONOR", f"Donation {d.id} {d.status.title()}", d.review_note, "/donor/donations")
+    db.commit()
+    return _serialize_donation(d, db, "ADMIN")
+
+
+@admin_router.get("/deliveries")
+def admin_list_deliveries(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Donation).filter(Donation.status.in_(("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"))).order_by(Donation.updated_at.desc()).all()
+    return {"deliveries": [_serialize_donation(d, db, "ADMIN") for d in rows]}
+
+
+@admin_router.get("/analytics")
+def admin_analytics(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    dons = db.query(Donation).all()
+    status_counts: dict[str, int] = {}
+    for d in dons:
+        status_counts[d.status] = status_counts.get(d.status, 0) + 1
+    cat_counts: dict[str, int] = {}
+    for d in dons:
+        cat_counts[d.category] = cat_counts.get(d.category, 0) + d.portions
+    return {
+        "disclaimer": "Metrics reflect synthetic Bengaluru demo data and live portal actions.",
+        "status_breakdown": [{"status": k, "count": v} for k, v in status_counts.items()],
+        "category_portions": [{"category": k, "portions": v} for k, v in cat_counts.items()],
+        "total_portions": sum(d.portions for d in dons),
+        "delivered_kg": round(sum(d.quantity_kg for d in dons if d.status == "DELIVERED"), 1),
+    }
+
+
+@admin_router.get("/notifications")
+def admin_notifications(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    rows = db.query(Notification).filter(Notification.user_id == user.id).order_by(Notification.created_at.desc()).limit(30).all()
+    return {"notifications": [n.to_dict() for n in rows]}
+
+
+@admin_router.post("/notifications/mark-all-read")
+def admin_mark_all_read(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    db.query(Notification).filter(Notification.user_id == user.id).update({"is_read": True})
+    db.commit()
+    return {"status": "ok"}
+
+
+# -------------------- Public Landing Endpoints --------------------
+
+@app.get("/api/health")
+def health_check() -> dict:
+    fb = get_firebase_status()
+    return {
+        "status": "ok",
+        "service": "RescuePlate AI RBAC API",
+        "region": "Bengaluru, India",
+        "currency": "INR",
+        "roles": ["DONOR", "RECEIVER", "RIDER", "ADMIN"],
+        "firebase_admin_enabled": fb["enabled"],
+    }
+
+
+@app.post("/api/walkthrough", status_code=201)
+def submit_walkthrough(payload: WalkthroughRequest, db: Session = Depends(get_db)) -> dict:
+    db.add(WalkthroughLead(name=payload.name.strip(), org=payload.org.strip(), email=payload.email, note=payload.note.strip()))
+    db.commit()
+    return {"status": "requested", "email": payload.email}
+
+
+@app.post("/api/newsletter", status_code=201)
+def submit_newsletter(payload: NewsletterRequest, db: Session = Depends(get_db)) -> dict:
+    if not db.query(NewsletterLead).filter(NewsletterLead.email == payload.email).first():
+        db.add(NewsletterLead(email=payload.email))
+        db.commit()
+    return {"status": "subscribed", "email": payload.email}
+
+
+# Register modular routers
+app.include_router(auth_router)
+app.include_router(donor_router)
+app.include_router(receiver_router)
+app.include_router(rider_router)
+app.include_router(admin_router)
+
+# Static assets & frontend src
+assets_dir = FRONTEND_DIR / "assets"
+if assets_dir.exists():
+    app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+src_dir = FRONTEND_DIR / "src"
+if src_dir.exists():
+    app.mount("/src", StaticFiles(directory=str(src_dir)), name="src")
+
+
+# -------------------- Separate Portal Page Routes --------------------
+
+def _serve_auth_page() -> FileResponse:
+    return FileResponse(str(FRONTEND_DIR / "portal-auth.html"))
+
+
+def _serve_portal_page() -> FileResponse:
+    return FileResponse(str(FRONTEND_DIR / "portal.html"))
+
+
+# Landing
+@app.get("/")
+def serve_landing() -> FileResponse:
+    return FileResponse(str(FRONTEND_DIR / "index.html"))
+
+
+# Role selection & separate login / register pages (NO /admin/register!)
+for auth_route in (
+    "/login",
+    "/donor/login",
+    "/receiver/login",
+    "/rider/login",
+    "/admin/login",
+    "/donor/register",
+    "/receiver/register",
+    "/rider/register",
+):
+    app.add_api_route(auth_route, _serve_auth_page, methods=["GET"], include_in_schema=False)
+
+# Protected portal pages (enforced by frontend guard + backend RBAC API!)
+for portal_route in (
+    "/donor/dashboard",
+    "/donor/donations",
+    "/donor/donate",
+    "/donor/forecast",
+    "/donor/profile",
+    "/donor/notifications",
+    "/receiver/dashboard",
+    "/receiver/available-food",
+    "/receiver/claims",
+    "/receiver/profile",
+    "/receiver/notifications",
+    "/rider/dashboard",
+    "/rider/tasks",
+    "/rider/active-delivery",
+    "/rider/history",
+    "/rider/profile",
+    "/rider/notifications",
+    "/admin/dashboard",
+    "/admin/users",
+    "/admin/donations",
+    "/admin/deliveries",
+    "/admin/analytics",
+    "/403",
+):
+    app.add_api_route(portal_route, _serve_portal_page, methods=["GET"], include_in_schema=False)
+
+
+@app.get("/{filename}")
+def serve_static_root(filename: str) -> FileResponse:
+    allowed = {
+        "index.html",
+        "styles.css",
+        "script.js",
+        "portal-auth.html",
+        "portal-auth.css",
+        "portal-auth.js",
+        "portal.html",
+        "portal.css",
+        "portal.js",
+        "dashboard.html",
+        "dashboard.css",
+        "dashboard.js",
+    }
+    if filename not in allowed:
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(str(FRONTEND_DIR / filename))
