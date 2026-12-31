@@ -120,6 +120,11 @@ class Donation(Base):
     storage_required = Column(String(40), nullable=False, default="Refrigerated")
     temp_c = Column(Float, default=55.0)
     pickup_address = Column(String(250), default="")
+    pickup_lat = Column(Float, nullable=True)
+    pickup_lng = Column(Float, nullable=True)
+    dropoff_address = Column(String(250), default="")
+    dropoff_lat = Column(Float, nullable=True)
+    dropoff_lng = Column(Float, nullable=True)
     pickup_window = Column(String(80), nullable=False)
     expires_in_minutes = Column(Integer, default=120)
     urgency = Column(String(20), default="Normal")
@@ -257,6 +262,16 @@ def migrate_db() -> None:
                 conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN rider_lng FLOAT")
             if "rider_location_updated_at" not in don_cols:
                 conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN rider_location_updated_at VARCHAR(40)")
+            if "pickup_lat" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN pickup_lat FLOAT")
+            if "pickup_lng" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN pickup_lng FLOAT")
+            if "dropoff_address" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN dropoff_address VARCHAR(250) DEFAULT ''")
+            if "dropoff_lat" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN dropoff_lat FLOAT")
+            if "dropoff_lng" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN dropoff_lng FLOAT")
             if "delivery_code" not in don_cols:
                 conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN delivery_code VARCHAR(12)")
             if "delivery_verified" not in don_cols:

@@ -1394,6 +1394,93 @@ tbody tr:hover {
   margin-right: 4px;
 }
 
+/* Auto-Expiry Countdown Pill */
+.expiry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  margin-top: 4px;
+}
+
+.expiry-pill.is-urgent {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* Location Picker Rows (Donor Pickup & Receiver Delivery) */
+.loc-input-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.loc-gps-btn {
+  height: 46px;
+  padding: 0 13px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.loc-gps-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.loc-mini-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  font-size: 0.8rem;
+}
+
+.loc-mini-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.loc-mini-btn {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.loc-mini-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.partial-claim-row {
+  flex-wrap: wrap;
+}
+
+.partial-qty-unit {
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
 .b-CLAIMED,
 .b-REVIEW_REQUIRED {
   background: #fff3e0;

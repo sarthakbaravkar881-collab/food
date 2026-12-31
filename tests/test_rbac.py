@@ -607,3 +607,139 @@ def test_live_delivery_tracking_across_all_four_roles(client: TestClient):
     mc = client.get("/api/auth/maps-config")
     assert mc.status_code == 200
     assert "configured" in mc.json() and "apiKey" in mc.json()
+
+
+def test_auto_expire_removes_unclaimed_donation_after_one_hour(client: TestClient):
+    from datetime import datetime, timedelta, timezone
+    from backend import models
+
+    donor_tok = _login(client, "donor@rescueplate.in", "Donor@123").json()["access_token"]
+    rec_tok = _login(client, "receiver@rescueplate.in", "Receiver@123").json()["access_token"]
+
+    # 1. Default expiry when omitted is 60 minutes (1 hour)
+    created = client.post(
+        "/api/donor/donations",
+        headers=_auth(donor_tok),
+        json={
+            "title": "Hot Sambar Rice Batch",
+            "category": "South Indian Tiffin",
+            "quantity_kg": 10.0,
+            "portions": 20,
+            "storage_required": "Hot-Held",
+            "pickup_window": "19:00 – 20:00",
+        },
+    )
+    assert created.status_code == 201
+    don = created.json()
+    assert don["expires_in_minutes"] == 60
+    assert don.get("expires_at")
+    assert don.get("remaining_seconds", 0) > 3500
+
+    # Also create a second donation that IS claimed before expiring (must NOT be auto-removed!)
+    claimed_don = client.post(
+        "/api/donor/donations",
+        headers=_auth(donor_tok),
+        json={
+            "title": "Protected Claimed Curd Rice",
+            "category": "South Indian Tiffin",
+            "quantity_kg": 8.0,
+            "portions": 16,
+            "storage_required": "Refrigerated",
+            "pickup_window": "19:00 – 20:00",
+        },
+    ).json()
+    assert client.post(f"/api/receiver/donations/{claimed_don['id']}/claim", headers=_auth(rec_tok)).status_code == 200
+
+    # 2. Age both donations past 61 minutes in DB
+    past_iso = (datetime.now(timezone.utc) - timedelta(minutes=61)).isoformat()
+    db = models.SessionLocal()
+    try:
+        for target_id in (don["id"], claimed_don["id"]):
+            row = db.query(models.Donation).filter(models.Donation.id == target_id).first()
+            row.created_at = past_iso
+        db.commit()
+    finally:
+        db.close()
+
+    # 3. Fetching available food automatically expires & removes the unclaimed item
+    avail = client.get("/api/receiver/available-food", headers=_auth(rec_tok)).json()["donations"]
+    avail_ids = {x["id"] for x in avail}
+    assert don["id"] not in avail_ids
+
+    # 4. Attempting to claim the expired item returns 409 Conflict
+    assert client.post(f"/api/receiver/donations/{don['id']}/claim", headers=_auth(rec_tok)).status_code == 409
+
+    # 5. Donor sees EXPIRED status & receives notification
+    donor_row = client.get(f"/api/donor/donations/{don['id']}", headers=_auth(donor_tok)).json()
+    assert donor_row["status"] == "EXPIRED"
+    notifs = client.get("/api/donor/notifications", headers=_auth(donor_tok)).json()["notifications"]
+    assert any("expired" in n["title"].lower() and don["id"] in n["title"] for n in notifs)
+
+    # 6. Already-CLAIMED donation was NOT auto-expired
+    claim_check = client.get(f"/api/receiver/claims/{claimed_don['id']}", headers=_auth(rec_tok)).json()
+    assert claim_check["status"] == "CLAIMED"
+
+
+def test_custom_pickup_and_dropoff_locations_for_map_tracking(client: TestClient):
+    donor_tok = _login(client, "donor@rescueplate.in", "Donor@123").json()["access_token"]
+    rec_tok = _login(client, "receiver@rescueplate.in", "Receiver@123").json()["access_token"]
+    rid_tok = _login(client, "rider@rescueplate.in", "Rider@123").json()["access_token"]
+    admin_tok = _login(client, "admin@rescueplate.in", "Admin@123").json()["access_token"]
+
+    # Donor sets exact "from where to receive food" pickup address + GPS coords
+    don = client.post(
+        "/api/donor/donations",
+        headers=_auth(donor_tok),
+        json={
+            "title": "Exact Pickup Veg Thali",
+            "category": "North Indian Thali",
+            "quantity_kg": 40.0,
+            "portions": 80,
+            "storage_required": "Hot-Held",
+            "pickup_window": "19:30 – 20:30",
+            "pickup_address": "MG Road Metro Gate 2, Bengaluru",
+            "pickup_lat": 12.9756,
+            "pickup_lng": 77.6066,
+        },
+    ).json()
+    did = don["id"]
+    assert don["pickup_address"] == "MG Road Metro Gate 2, Bengaluru"
+    assert don["pickup_coords"]["lat"] == pytest.approx(12.9756, abs=1e-4)
+
+    # Receiver claims 20 kg with exact "where to deliver food" drop-off address + GPS coords
+    claim = client.post(
+        f"/api/receiver/donations/{did}/claim",
+        headers=_auth(rec_tok),
+        json={
+            "requested_kg": 20.0,
+            "dropoff_address": "Koramangala BDA Complex Shelter, Bengaluru",
+            "dropoff_lat": 12.9352,
+            "dropoff_lng": 77.6245,
+        },
+    )
+    assert claim.status_code == 200
+    cid = claim.json()["id"]
+    assert claim.json()["pickup_address"] == "MG Road Metro Gate 2, Bengaluru"
+    assert claim.json()["dropoff_address"] == "Koramangala BDA Complex Shelter, Bengaluru"
+    assert claim.json()["dropoff_coords"]["lat"] == pytest.approx(12.9352, abs=1e-4)
+
+    # Unassigned rider MUST NOT receive exact private addresses or exact coords
+    tasks = client.get("/api/rider/tasks", headers=_auth(rid_tok)).json()["tasks"]
+    t = next(x for x in tasks if x["id"] == cid)
+    assert "pickup_address" not in t
+    assert "dropoff_address" not in t
+    assert "pickup_coords" not in t
+    assert "dropoff_coords" not in t
+
+    # Once rider accepts, exact pickup & drop-off addresses + coords unlock for map routing!
+    acc = client.post(f"/api/rider/tasks/{cid}/accept", headers=_auth(rid_tok)).json()
+    assert acc["pickup_address"] == "MG Road Metro Gate 2, Bengaluru"
+    assert acc["dropoff_address"] == "Koramangala BDA Complex Shelter, Bengaluru"
+    assert acc["pickup_coords"]["lng"] == pytest.approx(77.6066, abs=1e-4)
+    assert acc["dropoff_coords"]["lng"] == pytest.approx(77.6245, abs=1e-4)
+
+    # Admin tracking sees both exact addresses + coords
+    adm_items = client.get("/api/admin/tracking", headers=_auth(admin_tok)).json()["deliveries"]
+    adm_row = next(x for x in adm_items if x["id"] == cid)
+    assert adm_row["pickup_address"] == "MG Road Metro Gate 2, Bengaluru"
+    assert adm_row["dropoff_address"] == "Koramangala BDA Complex Shelter, Bengaluru"
