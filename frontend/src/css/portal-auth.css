@@ -1135,3 +1135,85 @@ button {
   width: 15px;
   height: 15px;
 }
+
+/* Discreet Admin Access Code Gate on /login */
+.admin-gate {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-gate-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  transition: color 0.16s var(--ease);
+}
+
+.admin-gate-toggle:hover {
+  color: var(--green-forest);
+}
+
+.admin-gate-toggle[hidden] {
+  display: none;
+}
+
+.admin-gate-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.admin-gate-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.admin-gate-form[hidden] {
+  display: none;
+}
+
+.admin-gate-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.admin-gate-row input {
+  height: 44px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 0.88rem;
+}
+
+.admin-gate-row input:focus {
+  outline: none;
+  border-color: var(--green-forest);
+  box-shadow: 0 0 0 3px rgba(20, 83, 45, 0.14);
+}
+
+.admin-gate-btn {
+  width: auto;
+  height: 44px;
+  padding: 0 18px;
+  background: var(--green-forest);
+  font-size: 0.86rem;
+}
+
+.admin-gate-ok {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #1b5e20;
+}
+
+.admin-gate-ok[hidden] {
+  display: none;
+}

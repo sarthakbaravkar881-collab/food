@@ -996,6 +996,7 @@
 
   if (path === '/login') {
     document.title = 'Welcome — Choose Your Portal · RescuePlate AI';
+    const publicRoles = Object.entries(ROLE_CONFIG).filter(([k]) => k !== 'admin');
     root.innerHTML = AuthLayout({
       portalKey: 'donor',
       image: '/assets/bowl-feature.jpg',
@@ -1007,14 +1008,93 @@
       contentHtml: `
         <h2 class="select-heading">Welcome to RescuePlate</h2>
         <p class="select-subtitle">Choose how you want to make a difference today.</p>
-        <div class="role-list">
-          ${Object.entries(ROLE_CONFIG).map(([k, c]) => RoleCard(k, c)).join('')}
+        <div class="role-list" id="role-list">
+          ${publicRoles.map(([k, c]) => RoleCard(k, c)).join('')}
+        </div>
+        <div class="admin-gate">
+          <button type="button" class="admin-gate-toggle" id="admin-gate-toggle" aria-expanded="false" aria-controls="admin-gate-form">
+            ${ICON.lock}
+            <span>Have an admin access code?</span>
+          </button>
+          <form class="admin-gate-form" id="admin-gate-form" hidden novalidate>
+            <div class="admin-gate-row">
+              <input type="password" id="admin-access-code" placeholder="Enter access code" autocomplete="off" aria-label="Admin access code" />
+              <button type="submit" class="btn-primary admin-gate-btn" id="admin-gate-submit">Unlock</button>
+            </div>
+            <span class="field-err" id="admin-gate-err" hidden></span>
+            <span class="admin-gate-ok" id="admin-gate-ok" hidden></span>
+          </form>
         </div>
         <p class="select-meta-note">
           ${ICON.shieldCheck}
           <span>Each portal uses strict JWT authentication and isolated role permissions.</span>
         </p>
       `,
+    });
+
+    const gateToggle = document.getElementById('admin-gate-toggle');
+    const gateForm = document.getElementById('admin-gate-form');
+    const gateInput = document.getElementById('admin-access-code');
+    const gateErr = document.getElementById('admin-gate-err');
+    const gateOk = document.getElementById('admin-gate-ok');
+    const gateSubmit = document.getElementById('admin-gate-submit');
+    const roleList = document.getElementById('role-list');
+    let adminUnlocked = false;
+
+    gateToggle?.addEventListener('click', () => {
+      const opening = gateForm.hidden;
+      gateForm.hidden = !opening;
+      gateToggle.setAttribute('aria-expanded', String(opening));
+      if (opening) gateInput?.focus();
+    });
+
+    gateForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (gateErr) gateErr.hidden = true;
+      if (gateOk) gateOk.hidden = true;
+      const code = gateInput?.value || '';
+      if (!code.trim()) {
+        if (gateErr) {
+          gateErr.textContent = 'Please enter your access code.';
+          gateErr.hidden = false;
+        }
+        gateInput?.focus();
+        return;
+      }
+
+      gateSubmit.disabled = true;
+      gateSubmit.textContent = 'Checking…';
+      try {
+        const res = await fetch('/api/auth/admin-access/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body.unlocked) {
+          throw new Error(body.detail || 'Invalid access code.');
+        }
+        if (!adminUnlocked && roleList) {
+          roleList.insertAdjacentHTML('beforeend', RoleCard('admin', ROLE_CONFIG.admin));
+          adminUnlocked = true;
+        }
+        gateInput.value = '';
+        if (gateOk) {
+          gateOk.textContent = 'Admin Portal unlocked above.';
+          gateOk.hidden = false;
+        }
+        gateToggle.hidden = true;
+        roleList.querySelector('[data-role-card="admin"]')?.focus();
+      } catch (err) {
+        if (gateErr) {
+          gateErr.textContent = err.message || 'Invalid access code.';
+          gateErr.hidden = false;
+        }
+        gateInput?.select();
+      } finally {
+        gateSubmit.disabled = false;
+        gateSubmit.textContent = 'Unlock';
+      }
     });
     return;
   }

@@ -506,3 +506,26 @@ def test_rider_multi_order_batch_accept_and_independent_delivery(client: TestCli
     # Order 2 is STILL assigned to Rider 1
     still = client.get("/api/rider/active-delivery", headers=_auth(rid1_tok)).json()
     assert any(x["id"] == d2["id"] for x in still["deliveries"])
+
+
+def test_admin_access_code_unlocks_admin_login_option(client: TestClient):
+    from pathlib import Path
+
+    # Wrong and empty codes rejected
+    assert client.post("/api/auth/admin-access/verify", json={"code": ""}).status_code in (400, 422)
+    assert client.post("/api/auth/admin-access/verify", json={"code": "wrong-code"}).status_code == 403
+    assert client.post("/api/auth/admin-access/verify", json={"code": "saru$#00"}).status_code == 403  # case-sensitive
+
+    # Exact access code succeeds
+    ok = client.post("/api/auth/admin-access/verify", json={"code": "Saru$#00"})
+    assert ok.status_code == 200
+    assert ok.json()["unlocked"] is True
+    assert ok.json()["login_url"] == "/admin/login"
+
+    # Secret code must NEVER be hardcoded in public frontend files
+    root = Path(__file__).resolve().parent.parent
+    auth_js = (root / "frontend" / "src" / "js" / "portal-auth.js").read_text(encoding="utf-8")
+    index_html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "Saru$#00" not in auth_js
+    assert "Saru$#00" not in index_html
+    assert "/admin/login" not in index_html

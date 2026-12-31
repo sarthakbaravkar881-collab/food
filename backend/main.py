@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import random
 import re
 import secrets
@@ -528,6 +529,26 @@ def firebase_register(
     db.commit()
     db.refresh(user)
     return {"status": "created", "user": user.to_safe_dict()}
+
+
+class AdminAccessCodeRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=128)
+
+
+@auth_router.post("/admin-access/verify")
+def verify_admin_access_code(payload: AdminAccessCodeRequest) -> dict:
+    """
+    Server-side gate to reveal the Admin Portal login option on /login.
+    Read from RESCUEPLATE_ADMIN_ACCESS_CODE env var (default configured for demo).
+    Never expose the access code in frontend HTML or JavaScript.
+    """
+    expected = os.getenv("RESCUEPLATE_ADMIN_ACCESS_CODE", "Saru$#00")
+    if not hmac.compare_digest(payload.code, expected):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid access code.",
+        )
+    return {"unlocked": True, "login_url": "/admin/login"}
 
 
 @auth_router.get("/firebase-config")
