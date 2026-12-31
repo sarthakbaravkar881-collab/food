@@ -153,16 +153,31 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         "updated_at": d.updated_at,
     }
 
+    live_loc = (
+        {
+            "lat": round(float(d.rider_lat), 6),
+            "lng": round(float(d.rider_lng), 6),
+            "updated_at": d.rider_location_updated_at,
+        }
+        if d.rider_lat is not None and d.rider_lng is not None
+        else None
+    )
+
     if view_as == "DONOR":
         base["pickup_address"] = d.pickup_address
         if receiver:
             base["assigned_ngo"] = {"name": receiver.organization_name, "operating_hours": receiver.operating_hours}
+            if d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"):
+                base["dropoff_area"] = ", ".join([p.strip() for p in (receiver.address or "Bengaluru").split(",")[-2:] if p.strip()]) or "Bengaluru"
         if rider:
             base["assigned_rider"] = {"name": rider.name, "vehicle_type": rider.vehicle_type}
+        if d.rider_id:
+            base["live_location"] = live_loc
     elif view_as == "RECEIVER":
-        # Show donor pickup address, phone & private handover code ONLY after authorized claim
+        # Show donor pickup address, phone, rider details & live GPS ONLY after authorized claim
         if assigned_to_viewer:
             base["pickup_address"] = d.pickup_address
+            base["dropoff_address"] = receiver.address if receiver else ""
             if d.delivery_code and d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"):
                 base["delivery_code"] = d.delivery_code
             if donor:
@@ -182,13 +197,16 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
                     "area": rider_area,
                     "completed_deliveries": rider_done_count,
                 }
+            if d.rider_id:
+                base["live_location"] = live_loc
     elif view_as == "RIDER":
-        # Show pickup/delivery addresses & contacts ONLY once assigned to this rider
+        # Show pickup/delivery addresses, contacts & live GPS ONLY once assigned to this rider
         base["pickup_area"] = (d.pickup_address or "Bengaluru").split(",")[-2].strip() if "," in (d.pickup_address or "") else "Bengaluru"
         base["dropoff_area"] = (receiver.address or "Bengaluru").split(",")[-2].strip() if receiver and "," in (receiver.address or "") else "Bengaluru"
         if assigned_to_viewer:
             base["pickup_address"] = d.pickup_address
             base["dropoff_address"] = receiver.address if receiver else ""
+            base["live_location"] = live_loc
             if donor:
                 base["donor_contact"] = {"name": donor.name, "org": donor.organization_name, "phone": donor.phone}
             if receiver:
@@ -199,6 +217,7 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         base["rider_id"] = d.rider_id
         base["pickup_address"] = d.pickup_address
         base["dropoff_address"] = receiver.address if receiver else ""
+        base["live_location"] = live_loc
 
     return base
 
@@ -371,6 +390,11 @@ class DeliveryStatusUpdate(BaseModel):
     status: Literal["PICKED_UP", "IN_TRANSIT", "DELIVERED", "CLAIMED"]
     temp_c: float | None = Field(default=None, ge=-30, le=100)
     delivery_code: str | None = Field(default=None, max_length=12)
+
+
+class RiderLocationUpdate(BaseModel):
+    lat: float = Field(ge=-90.0, le=90.0)
+    lng: float = Field(ge=-180.0, le=180.0)
 
 
 class ConfirmReceiptRequest(BaseModel):
@@ -555,6 +579,16 @@ def verify_admin_access_code(payload: AdminAccessCodeRequest) -> dict:
 def firebase_web_config() -> dict:
     """Serve ONLY public Firebase Web App config keys (never service-account secrets)."""
     return get_public_web_config()
+
+
+@auth_router.get("/maps-config")
+def google_maps_config() -> dict:
+    """Serve ONLY the HTTP-referrer-restricted browser Maps JavaScript API key."""
+    key = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
+    return {
+        "configured": bool(key),
+        "apiKey": key,
+    }
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -1565,6 +1599,28 @@ def rider_update_delivery_status(donation_id: str, payload: DeliveryStatusUpdate
     return _serialize_donation(d, db, "RIDER", assigned_to_viewer=(d.rider_id == user.id))
 
 
+@rider_router.post("/deliveries/{donation_id}/location")
+def rider_update_location(
+    donation_id: str,
+    payload: RiderLocationUpdate,
+    user: User = Depends(require_rider()),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Update live GPS coordinates for an order assigned strictly to the authenticated rider."""
+    d = db.query(Donation).filter(Donation.id == donation_id, Donation.rider_id == user.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Assigned delivery not found.")
+    if d.status not in ("RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"):
+        raise HTTPException(status_code=409, detail="Live location can only be updated while delivery is active.")
+    d.rider_lat = round(float(payload.lat), 6)
+    d.rider_lng = round(float(payload.lng), 6)
+    d.rider_location_updated_at = _utcnow()
+    d.updated_at = _utcnow()
+    db.commit()
+    db.refresh(d)
+    return _serialize_donation(d, db, "RIDER", assigned_to_viewer=True)
+
+
 @rider_router.get("/profile")
 def rider_get_profile(user: User = Depends(require_rider())) -> dict:
     return user.to_safe_dict()
@@ -1689,6 +1745,27 @@ def admin_review_donation(donation_id: str, payload: AdminReviewRequest, user: U
 def admin_list_deliveries(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
     rows = db.query(Donation).filter(Donation.status.in_(("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"))).order_by(Donation.updated_at.desc()).all()
     return {"deliveries": [_serialize_donation(d, db, "ADMIN") for d in rows]}
+
+
+@admin_router.get("/tracking")
+def admin_live_tracking(user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
+    """Fleet-wide live tracking view of all claimed, in-flight, and delivered requests."""
+    rows = db.query(Donation).filter(
+        Donation.status.in_(("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"))
+    ).order_by(Donation.updated_at.desc()).all()
+    items = [_serialize_donation(d, db, "ADMIN") for d in rows]
+    return {
+        "deliveries": items,
+        "summary": {
+            "total": len(items),
+            "claimed": sum(1 for x in items if x["status"] == "CLAIMED"),
+            "assigned": sum(1 for x in items if x["status"] == "RIDER_ASSIGNED"),
+            "picked_up": sum(1 for x in items if x["status"] == "PICKED_UP"),
+            "in_transit": sum(1 for x in items if x["status"] == "IN_TRANSIT"),
+            "delivered": sum(1 for x in items if x["status"] == "DELIVERED"),
+            "gps_live": sum(1 for x in items if x.get("live_location") and x["status"] in ("RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT")),
+        },
+    }
 
 
 @admin_router.get("/analytics")

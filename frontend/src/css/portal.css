@@ -551,6 +551,7 @@ svg {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -809,6 +810,7 @@ tbody tr:hover {
   background: #e8f5e9;
   color: #1b5e20;
 }
+
 .b-AWAITING {
   background: #f1f5f9;
   color: #475569;
@@ -1337,17 +1339,74 @@ tbody tr:hover {
   border-color: var(--accent);
   color: #fff;
 }
+
+/* Live GPS Tracking Badge & Controls */
+.gps-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e8f5e9;
+  color: #1b5e20;
+  font-size: 0.69rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gps-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22);
+}
+
+.gps-badge.is-idle {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.gps-badge.is-idle .gps-dot {
+  background: #94a3b8;
+  box-shadow: none;
+}
+
+.track-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.track-chip {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.track-chip strong {
+  color: var(--accent);
+  margin-right: 4px;
+}
+
 .b-CLAIMED,
 .b-REVIEW_REQUIRED {
   background: #fff3e0;
   color: #c45100;
 }
+
 .b-RIDER_ASSIGNED,
 .b-PICKED_UP,
 .b-IN_TRANSIT {
   background: #e3f2fd;
   color: #0d47a1;
 }
+
 .b-CANCELLED,
 .b-EXPIRED,
 .b-REJECTED,
@@ -1585,6 +1644,7 @@ tbody tr:hover {
   from {
     background-position: -400px 0;
   }
+
   to {
     background-position: 400px 0;
   }
@@ -1677,6 +1737,7 @@ tbody tr:hover {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
   .split-2 {
     grid-template-columns: 1fr;
   }
@@ -1691,38 +1752,47 @@ tbody tr:hover {
     width: var(--sidebar-w);
     box-shadow: var(--shadow-md);
   }
+
   .sidebar.is-open {
     transform: translateX(0);
   }
+
   .collapse-btn {
     display: none;
   }
+
   .mobile-menu-btn {
     display: grid;
   }
+
   .search-box {
     display: none;
   }
+
   .topbar {
     padding: 0 16px;
   }
+
   .content {
     padding: 20px 16px 36px;
   }
 }
 
 @media (max-width: 600px) {
+
   .kpi-grid,
   .row-2,
   .timeline {
     grid-template-columns: 1fr;
   }
+
   .avatar-btn span.name-hide {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

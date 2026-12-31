@@ -323,6 +323,129 @@
   }
 
   /* Keyless Google Maps URL builders (zero API key required) */
+  /* Optional Google Maps JavaScript SDK loader (falls back seamlessly to keyless iframe) */
+  let _gmapsPromise = null;
+  function loadGoogleMapsSdk() {
+    if (_gmapsPromise) return _gmapsPromise;
+    _gmapsPromise = (async () => {
+      if (window.google?.maps?.Map) return window.google.maps;
+      const res = await fetch('/api/auth/maps-config');
+      const cfg = await res.json().catch(() => ({}));
+      if (!cfg.configured || !cfg.apiKey) return null;
+      await new Promise((resolve, reject) => {
+        const cbName = '__rpMapsReady';
+        const timer = setTimeout(() => reject(new Error('Maps SDK timeout')), 8000);
+        window[cbName] = () => { clearTimeout(timer); resolve(); };
+        const s = document.createElement('script');
+        s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(cfg.apiKey)}&callback=${cbName}&loading=async`;
+        s.async = true;
+        s.defer = true;
+        s.onerror = () => { clearTimeout(timer); reject(new Error('Maps SDK failed')); };
+        document.head.appendChild(s);
+      });
+      return window.google?.maps?.Map ? window.google.maps : null;
+    })().catch(() => null);
+    return _gmapsPromise;
+  }
+
+  /* Approximate hub coordinates for Bengaluru fallback markers when a driver hasn't pinged GPS yet */
+  function areaFallbackLatLng(address, idx = 0) {
+    const t = String(address || '').toLowerCase();
+    let lat = 12.9716, lng = 77.5946;
+    if (t.includes('indiranagar')) { lat = 12.9784; lng = 77.6408; }
+    else if (t.includes('koramangala')) { lat = 12.9352; lng = 77.6245; }
+    else if (t.includes('jayanagar')) { lat = 12.9299; lng = 77.5838; }
+    else if (t.includes('hsr')) { lat = 12.9116; lng = 77.6474; }
+    else if (t.includes('whitefield')) { lat = 12.9698; lng = 77.7500; }
+    else if (t.includes('mg road')) { lat = 12.9756; lng = 77.6066; }
+    const jitter = (idx % 5) * 0.0018;
+    return { lat: lat + jitter, lng: lng + jitter };
+  }
+
+  function statusPinColor(status) {
+    if (status === 'DELIVERED') return '#16a34a';
+    if (['RIDER_ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(status)) return '#1565c0';
+    return '#ef6c00';
+  }
+
+  function renderAdminFleetJsMap(containerEl, deliveries, onFocusReady) {
+    return loadGoogleMapsSdk().then((gmaps) => {
+      if (!gmaps || !containerEl) return false;
+      const map = new gmaps.Map(containerEl, {
+        center: { lat: 12.9716, lng: 77.6150 },
+        zoom: 12,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: true,
+      });
+      const bounds = new gmaps.LatLngBounds();
+      const info = new gmaps.InfoWindow();
+      const markers = new Map();
+
+      deliveries.forEach((d, idx) => {
+        const pos = d.live_location
+          ? { lat: Number(d.live_location.lat), lng: Number(d.live_location.lng) }
+          : areaFallbackLatLng(d.pickup_address || d.dropoff_address, idx);
+        const color = statusPinColor(d.status);
+        const isLive = Boolean(d.live_location);
+        const marker = new gmaps.Marker({
+          position: pos,
+          map,
+          title: `${d.id} · ${d.rider_name || d.status}`,
+          label: { text: d.id.replace('RP-', ''), color: '#fff', fontSize: '10px', fontWeight: '700' },
+          icon: {
+            path: gmaps.SymbolPath.CIRCLE,
+            scale: isLive ? 16 : 13,
+            fillColor: color,
+            fillOpacity: isLive ? 0.96 : 0.72,
+            strokeColor: '#ffffff',
+            strokeWeight: isLive ? 3 : 2,
+          },
+        });
+        bounds.extend(pos);
+        markers.set(d.id, { marker, pos, item: d });
+
+        marker.addListener('click', () => {
+          const ext = d.live_location ? gmapPinUrl(pos.lat, pos.lng) : gmapDirUrl(d.pickup_address, d.dropoff_address);
+          info.setContent(`
+            <div style="font-family:'Plus Jakarta Sans',sans-serif;min-width:210px;line-height:1.45">
+              <strong style="font-size:13px">${esc(d.id)} · ${esc(d.title)}</strong><br/>
+              <span style="font-size:12px;color:#475569">${d.quantity_kg} kg (${d.portions} plates) · <b>${esc(d.status)}</b></span><br/>
+              <span style="font-size:12px">Driver: <b>${esc(d.rider_name || 'Awaiting rider')}</b></span><br/>
+              <span style="font-size:12px">Receiver: <b>${esc(d.receiver_org || '—')}</b></span><br/>
+              <span style="font-size:11px;color:${isLive ? '#15803d' : '#64748b'}">${isLive ? `● GPS Live (${esc(fmtTimeAgo(d.live_location.updated_at))})` : '○ Area hub estimate (no live GPS ping)'}</span><br/>
+              <a href="${ext}" target="_blank" rel="noopener" style="font-size:12px;font-weight:600;color:#1565c0">Open Directions ↗</a>
+            </div>
+          `);
+          info.open(map, marker);
+        });
+      });
+
+      if (deliveries.length === 1) {
+        map.setCenter(bounds.getCenter());
+        map.setZoom(14);
+      } else if (deliveries.length > 1) {
+        map.fitBounds(bounds, 56);
+      }
+      if (onFocusReady) {
+        onFocusReady((id) => {
+          const entry = markers.get(id);
+          if (!entry) return;
+          map.panTo(entry.pos);
+          map.setZoom(15);
+          gmaps.event.trigger(entry.marker, 'click');
+        });
+      }
+      return true;
+    });
+  }
+
+  function gmapPinEmbed(lat, lng) {
+    return `https://maps.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+  }
+  function gmapPinUrl(lat, lng) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+  }
   function gmapPlaceEmbed(query) {
     return `https://maps.google.com/maps?q=${encodeURIComponent(query || 'Bengaluru')}&t=&z=13&ie=UTF8&iwloc=&output=embed`;
   }
@@ -371,10 +494,105 @@
     `;
   }
 
-  function donTable(rows, showCancel = false, showFoodMeta = false) {
+  function fmtTimeAgo(iso) {
+    if (!iso) return '';
+    const diff = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    if (diff < 60) return `${diff}s ago`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    return `${Math.floor(diff / 3600)}h ago`;
+  }
+
+  let _trackTimer = null;
+  function clearTrackTimer() {
+    if (_trackTimer) { clearInterval(_trackTimer); _trackTimer = null; }
+  }
+
+  function openLiveTrackingModal(initialItem, refreshFn) {
+    clearTrackTimer();
+    let existing = document.getElementById('live-track-modal');
+    if (existing) existing.remove();
+    const wrap = document.createElement('div');
+    wrap.className = 'task-modal-backdrop';
+    wrap.id = 'live-track-modal';
+    wrap.innerHTML = `
+      <div class="task-modal" role="dialog" aria-modal="true" aria-labelledby="lt-title">
+        <div class="task-modal-body" id="lt-body"></div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+
+    const body = document.getElementById('lt-body');
+    const close = () => { clearTrackTimer(); wrap.remove(); };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+
+    function drawItem(x) {
+      const loc = x.live_location;
+      const origin = x.pickup_address || x.pickup_area || 'Indiranagar, Bengaluru';
+      const dest = x.dropoff_address || x.dropoff_area || 'Bengaluru';
+      const mapSrc = loc ? gmapPinEmbed(loc.lat, loc.lng) : gmapRouteEmbed(origin, dest);
+      const mapExt = loc ? gmapPinUrl(loc.lat, loc.lng) : gmapDirUrl(origin, dest);
+      const rank = { CLAIMED: 1, RIDER_ASSIGNED: 2, PICKED_UP: 3, IN_TRANSIT: 4, DELIVERED: 5 }[x.status] || 0;
+      const riderName = x.assigned_rider?.name || x.rider_name || 'Awaiting rider';
+      body.innerHTML = `
+        <div class="task-modal-title-row">
+          <div>
+            <h3 id="lt-title">${esc(x.id)} · Live Order Tracking</h3>
+            <span class="sub">${esc(x.title)} · ${x.quantity_kg} kg (${x.portions} plates)</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="lt-close">Close</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${badge(x.status)}
+          ${loc
+            ? `<span class="gps-badge"><i class="gps-dot"></i>GPS Live · ${esc(fmtTimeAgo(loc.updated_at))}</span>`
+            : `<span class="gps-badge is-idle"><i class="gps-dot"></i>Route Preview (no live GPS ping yet)</span>`
+          }
+          ${x.delivery_verified ? `<span class="badge-verified" style="margin:0">✓ Code Verified</span>` : ''}
+        </div>
+        <iframe class="gmap-frame" style="height:260px;border-radius:12px;border:1px solid var(--border)" src="${mapSrc}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Live delivery map"></iframe>
+        <div class="timeline" style="margin-block:2px;grid-template-columns:repeat(5,minmax(0,1fr))">
+          <div class="t-step ${rank >= 1 ? 'is-done' : ''}"><strong>1. Claimed</strong>NGO</div>
+          <div class="t-step ${rank >= 2 ? 'is-done' : ''}"><strong>2. Assigned</strong>Rider</div>
+          <div class="t-step ${rank >= 3 ? 'is-done' : ''}"><strong>3. Picked</strong>Kitchen</div>
+          <div class="t-step ${rank >= 4 ? 'is-done' : ''}"><strong>4. Transit</strong>En route</div>
+          <div class="t-step ${rank >= 5 ? 'is-done' : ''}"><strong>5. Done</strong>Arrived</div>
+        </div>
+        <div class="task-modal-grid">
+          <div><span>Driver / Rider</span><strong>${esc(riderName)}</strong></div>
+          <div><span>Receiver NGO</span><strong>${esc(x.receiver_org || x.assigned_ngo?.name || '—')}</strong></div>
+          <div style="grid-column:1 / -1"><span>Route</span><strong>${esc(origin)} → ${esc(dest)}</strong></div>
+          ${loc ? `<div style="grid-column:1 / -1"><span>Last GPS Coordinates</span><strong>${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}</strong></div>` : ''}
+        </div>
+        <div class="task-modal-actions">
+          <a href="${mapExt}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open in Google Maps ↗</a>
+          <button type="button" class="btn btn-accent btn-sm" id="lt-refresh">Refresh Now</button>
+        </div>
+      `;
+      document.getElementById('lt-close')?.addEventListener('click', close);
+      document.getElementById('lt-refresh')?.addEventListener('click', async () => {
+        try {
+          const fresh = await refreshFn();
+          if (fresh) drawItem(fresh);
+        } catch (err) { toast(err.message, true); }
+      });
+    }
+
+    drawItem(initialItem);
+    if (refreshFn) {
+      _trackTimer = setInterval(async () => {
+        if (!document.getElementById('live-track-modal')) return clearTrackTimer();
+        try {
+          const fresh = await refreshFn();
+          if (fresh) drawItem(fresh);
+        } catch { /* silent background poll */ }
+      }, 10000);
+    }
+  }
+
+  function donTable(rows, showCancel = false, showFoodMeta = false, showTrack = false) {
     if (!rows.length) return emptyBox('No donations yet', 'Eligible records will appear here automatically.');
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Donation / Food</th><th>Quantity &amp; Storage</th><th>Status</th><th>Parties / Rider</th>${showCancel ? '<th>Action</th>' : ''}</tr></thead>
+      <thead><tr><th>Donation / Food</th><th>Quantity &amp; Storage</th><th>Status</th><th>Parties / Rider</th>${(showCancel || showTrack) ? '<th>Action</th>' : ''}</tr></thead>
       <tbody>${rows.map((d) => `
         <tr data-searchable>
           <td>
@@ -384,9 +602,12 @@
             </div>
           </td>
           <td><strong>${d.quantity_kg} kg (${d.portions} plates)</strong><span class="sub">${esc(d.storage_required || 'Ambient')}</span></td>
-          <td>${badge(d.status)}${d.delivery_verified ? `<span class="badge-verified">✓ Code Verified</span>` : ''}</td>
-          <td>${d.assigned_rider ? riderInfoCard(d.assigned_rider) : `${esc(d.donor_org || 'Donor')} → ${esc(d.receiver_org || 'Unclaimed')}<span class="sub">${esc(d.rider_name || 'No rider assigned')}</span>`}</td>
-          ${showCancel ? `<td>${['PENDING','REVIEW_REQUIRED','AVAILABLE','CLAIMED'].includes(d.status) ? `<button type="button" class="btn btn-danger btn-sm" data-cancel="${d.id}">Cancel</button>` : '<span class="sub">—</span>'}</td>` : ''}
+          <td>${badge(d.status)}${d.delivery_verified ? `<span class="badge-verified">✓ Code Verified</span>` : ''}${d.live_location && ['RIDER_ASSIGNED','PICKED_UP','IN_TRANSIT'].includes(d.status) ? `<div style="margin-top:4px"><span class="gps-badge"><i class="gps-dot"></i>GPS ${esc(fmtTimeAgo(d.live_location.updated_at))}</span></div>` : ''}</td>
+          <td>${d.assigned_rider && d.assigned_rider.phone ? riderInfoCard(d.assigned_rider) : `${esc(d.donor_org || 'Donor')} → ${esc(d.receiver_org || 'Unclaimed')}<span class="sub">${esc(d.rider_name || 'No rider assigned')}</span>`}</td>
+          ${(showCancel || showTrack) ? `<td><div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${showTrack && ['CLAIMED','RIDER_ASSIGNED','PICKED_UP','IN_TRANSIT','DELIVERED'].includes(d.status) ? `<button type="button" class="btn btn-outline btn-sm" data-track-don="${d.id}">Track</button>` : ''}
+            ${showCancel && ['PENDING','REVIEW_REQUIRED','AVAILABLE','CLAIMED'].includes(d.status) ? `<button type="button" class="btn btn-danger btn-sm" data-cancel="${d.id}">Cancel</button>` : ''}
+          </div></td>` : ''}
         </tr>`).join('')}</tbody>
     </table></div>`;
   }
@@ -428,12 +649,17 @@
       const d = await api('/api/donor/donations');
       renderShell(user, 'My Donations', `
         <div class="panel">
-          <div class="panel-head"><div><h3>Donation History</h3><p>Cancel eligible listings before pickup begins.</p></div><a href="/donor/donate" class="btn btn-accent btn-sm">${ICON.plus}<span>Donate Food</span></a></div>
-          ${donTable(d.donations, true)}
+          <div class="panel-head"><div><h3>Donation History &amp; Live Tracking</h3><p>Track where claimed batches are going or cancel eligible listings.</p></div><a href="/donor/donate" class="btn btn-accent btn-sm">${ICON.plus}<span>Donate Food</span></a></div>
+          ${donTable(d.donations, true, true, true)}
         </div>
       `, false, 'Search donations…');
       document.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', async () => {
         try { await api(`/api/donor/donations/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Donation cancelled.'); renderRoute(user); } catch (e) { toast(e.message, true); }
+      }));
+      document.querySelectorAll('[data-track-don]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.dataset.trackDon;
+        const item = d.donations.find((x) => x.id === id);
+        if (item) openLiveTrackingModal(item, () => api(`/api/donor/donations/${id}`));
       }));
       return;
     }
@@ -634,8 +860,11 @@
                 <td>${x.delivery_code ? handoverBadge(x.delivery_code) : (x.delivery_verified ? `<span class="sub">Used &amp; verified</span>` : `<span class="sub">—</span>`)}</td>
                 <td>${riderInfoCard(x.assigned_rider)}</td>
                 <td>
-                  ${x.status === 'CLAIMED' ? `<button type="button" class="btn btn-danger btn-sm" data-rel="${x.id}">Release</button>` : ''}
-                  ${x.status === 'DELIVERED' && !x.receipt_note ? `<button type="button" class="btn btn-accent btn-sm" data-cfm="${x.id}">Confirm receipt</button>` : ''}
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-outline btn-sm" data-track-claim="${x.id}">Track Live</button>
+                    ${x.status === 'CLAIMED' ? `<button type="button" class="btn btn-danger btn-sm" data-rel="${x.id}">Release</button>` : ''}
+                    ${x.status === 'DELIVERED' && !x.receipt_note ? `<button type="button" class="btn btn-accent btn-sm" data-cfm="${x.id}">Confirm receipt</button>` : ''}
+                  </div>
                   ${x.receipt_note ? `<span class="sub">Logged ${x.delivery_temp_c ?? ''}°C</span>` : ''}
                 </td>
               </tr>`).join('')}
@@ -643,6 +872,11 @@
         </div>
       `, false, 'Search claims…');
       wireCopyCodeButtons();
+      document.querySelectorAll('[data-track-claim]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.dataset.trackClaim;
+        const item = d.claims.find((x) => x.id === id);
+        if (item) openLiveTrackingModal(item, () => api(`/api/receiver/claims/${id}`));
+      }));
       document.querySelectorAll('[data-rel]').forEach((b) => b.addEventListener('click', async () => {
         try { await api(`/api/receiver/donations/${b.dataset.rel}/release`, { method: 'POST' }); toast('Claim released.'); renderRoute(user); } catch (e) { toast(e.message, true); }
       }));
@@ -1008,7 +1242,10 @@
             <div class="t-step ${step >= 3 ? 'is-done' : ''}"><strong>3. In Transit</strong>On the way</div>
             <div class="t-step"><strong>4. Delivered</strong>Complete</div>
           </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn btn-outline btn-sm" data-gps-share="${x.id}">Share Live GPS</button>
+            <button type="button" class="btn btn-outline btn-sm" data-gps-demo="${x.id}">Simulate GPS Move</button>
+            ${x.live_location ? `<span class="gps-badge"><i class="gps-dot"></i>Live ${x.live_location.lat.toFixed(4)}, ${x.live_location.lng.toFixed(4)}</span>` : ''}
             ${x.status === 'RIDER_ASSIGNED' ? `<button type="button" class="btn btn-accent btn-sm" data-st="${x.id}" data-next="PICKED_UP">Confirm Pickup</button><button type="button" class="btn btn-outline btn-sm" data-st="${x.id}" data-next="CLAIMED">Return to queue</button>` : ''}
             ${x.status === 'PICKED_UP' ? `<button type="button" class="btn btn-accent btn-sm" data-st="${x.id}" data-next="IN_TRANSIT">Start Transit</button>` : ''}
             ${x.status === 'IN_TRANSIT' ? `
@@ -1067,6 +1304,49 @@
         toast(`Marked ${ok} orders as PICKED_UP!`);
         renderRoute(user);
       });
+
+      document.querySelectorAll('[data-gps-share]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.dataset.gpsShare;
+        if (!navigator.geolocation) {
+          toast('Browser geolocation not supported — use Simulate GPS Move.', true);
+          return;
+        }
+        b.disabled = true;
+        b.textContent = 'Sharing GPS…';
+        navigator.geolocation.getCurrentPosition(
+          async (pos) => {
+            try {
+              const updated = await api(`/api/rider/deliveries/${id}/location`, {
+                method: 'POST',
+                body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+              });
+              toast(`Live GPS updated (${updated.live_location.lat.toFixed(4)}, ${updated.live_location.lng.toFixed(4)})`);
+              if (mapFrame) mapFrame.src = gmapPinEmbed(updated.live_location.lat, updated.live_location.lng);
+              renderRoute(user);
+            } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = 'Share Live GPS'; }
+          },
+          () => { toast('Location permission denied — use Simulate GPS Move to demo.', true); b.disabled = false; b.textContent = 'Share Live GPS'; },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      }));
+
+      document.querySelectorAll('[data-gps-demo]').forEach((b) => b.addEventListener('click', async () => {
+        const id = b.dataset.gpsDemo;
+        const item = deliveries.find((x) => x.id === id);
+        const baseLat = item?.live_location?.lat ?? 12.9716;
+        const baseLng = item?.live_location?.lng ?? 77.6245;
+        const nextLat = Number((baseLat + (Math.random() - 0.35) * 0.008).toFixed(6));
+        const nextLng = Number((baseLng + (Math.random() - 0.35) * 0.008).toFixed(6));
+        try {
+          const updated = await api(`/api/rider/deliveries/${id}/location`, {
+            method: 'POST',
+            body: JSON.stringify({ lat: nextLat, lng: nextLng }),
+          });
+          toast(`Simulated GPS ping sent (${nextLat.toFixed(4)}, ${nextLng.toFixed(4)}) — Donor, Receiver & Admin updated!`);
+          if (mapFrame) mapFrame.src = gmapPinEmbed(updated.live_location.lat, updated.live_location.lng);
+          renderRoute(user);
+        } catch (err) { toast(err.message, true); }
+      }));
 
       document.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', async () => {
         const next = b.dataset.next;
@@ -1164,8 +1444,79 @@
     }
 
     if (path === '/admin/deliveries') {
-      const d = await api('/api/admin/deliveries');
-      renderShell(user, 'Deliveries Monitor', `<div class="panel">${donTable(d.deliveries, false, true)}</div>`, false, 'Search deliveries…');
+      const d = await api('/api/admin/tracking');
+      const deliveries = d.deliveries || [];
+      const sum = d.summary || {};
+      const first = deliveries[0];
+      const mapSrc = first
+        ? (first.live_location ? gmapPinEmbed(first.live_location.lat, first.live_location.lng) : gmapRouteEmbed(first.pickup_address, first.dropoff_address))
+        : gmapPlaceEmbed('Bengaluru');
+
+      renderShell(user, 'Live Fleet Tracking', `
+        <div class="track-summary-chips">
+          <span class="track-chip"><strong>${sum.total || 0}</strong> Total Tracked</span>
+          <span class="track-chip"><strong>${sum.claimed || 0}</strong> Claimed</span>
+          <span class="track-chip"><strong>${sum.assigned || 0}</strong> Assigned</span>
+          <span class="track-chip"><strong>${sum.picked_up || 0}</strong> Picked Up</span>
+          <span class="track-chip"><strong>${sum.in_transit || 0}</strong> In Transit</span>
+          <span class="track-chip"><strong>${sum.delivered || 0}</strong> Delivered</span>
+          <span class="track-chip"><strong>${sum.gps_live || 0}</strong> Drivers GPS Live</span>
+        </div>
+        <div class="map-panel">
+          <div class="map-panel-head">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <strong style="font-size:0.9rem">Admin Live Fleet Map</strong>
+              <div class="map-chip-row">
+                ${deliveries.slice(0, 8).map((x, idx) => `<button type="button" class="map-chip ${idx === 0 ? 'is-active' : ''}" data-adm-map="${x.id}">${esc(x.id)} · ${esc(x.rider_name ? x.rider_name.split(' ')[0] : x.status)}</button>`).join('')}
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <a id="adm-map-link" href="${first ? (first.live_location ? gmapPinUrl(first.live_location.lat, first.live_location.lng) : gmapDirUrl(first.pickup_address, first.dropoff_address)) : 'https://maps.google.com'}" target="_blank" rel="noopener" class="map-link-inline" style="margin:0">Open in Maps ↗</a>
+              <button type="button" class="btn btn-outline btn-sm" id="adm-track-refresh">Refresh</button>
+            </div>
+          </div>
+          <div id="adm-js-map-wrap" style="display:none;height:360px;width:100%"></div>
+          <iframe id="adm-gmap-frame" class="gmap-frame" src="${mapSrc}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Admin Fleet Map"></iframe>
+        </div>
+        <div class="panel">${donTable(deliveries, false, true, true)}</div>
+      `, false, 'Search orders, riders, NGOs…');
+
+      const admFrame = document.getElementById('adm-gmap-frame');
+      const admJsWrap = document.getElementById('adm-js-map-wrap');
+      const admLink = document.getElementById('adm-map-link');
+      let focusJsMarker = null;
+
+      // Upgrade to full multi-driver Google Maps JS SDK when GOOGLE_MAPS_API_KEY is configured
+      renderAdminFleetJsMap(admJsWrap, deliveries, (fn) => { focusJsMarker = fn; }).then((ok) => {
+        if (ok && admJsWrap && admFrame) {
+          admJsWrap.style.display = 'block';
+          admFrame.style.display = 'none';
+        }
+      });
+
+      document.querySelectorAll('[data-adm-map]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const item = deliveries.find((x) => x.id === chip.dataset.admMap);
+          if (!item) return;
+          document.querySelectorAll('[data-adm-map]').forEach((c) => c.classList.remove('is-active'));
+          chip.classList.add('is-active');
+          if (focusJsMarker) {
+            focusJsMarker(item.id);
+          } else if (admFrame) {
+            admFrame.src = item.live_location ? gmapPinEmbed(item.live_location.lat, item.live_location.lng) : gmapRouteEmbed(item.pickup_address, item.dropoff_address);
+          }
+          if (admLink) admLink.href = item.live_location ? gmapPinUrl(item.live_location.lat, item.live_location.lng) : gmapDirUrl(item.pickup_address, item.dropoff_address);
+        });
+      });
+      document.getElementById('adm-track-refresh')?.addEventListener('click', () => renderRoute(user));
+      document.querySelectorAll('[data-track-don]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.dataset.trackDon;
+        const item = deliveries.find((x) => x.id === id);
+        if (item) openLiveTrackingModal(item, async () => {
+          const fresh = await api('/api/admin/tracking');
+          return (fresh.deliveries || []).find((x) => x.id === id);
+        });
+      }));
       return;
     }
 

@@ -529,3 +529,81 @@ def test_admin_access_code_unlocks_admin_login_option(client: TestClient):
     assert "Saru$#00" not in auth_js
     assert "Saru$#00" not in index_html
     assert "/admin/login" not in index_html
+
+
+def test_live_delivery_tracking_across_all_four_roles(client: TestClient):
+    donor_tok = _login(client, "donor@rescueplate.in", "Donor@123").json()["access_token"]
+    rec_tok = _login(client, "receiver@rescueplate.in", "Receiver@123").json()["access_token"]
+    rid1_tok = _login(client, "rider@rescueplate.in", "Rider@123").json()["access_token"]
+    rid2_tok = _login(client, "meera.rider@rescueplate.in", "Rider@123").json()["access_token"]
+    admin_tok = _login(client, "admin@rescueplate.in", "Admin@123").json()["access_token"]
+
+    # Create -> Claim -> Rider 1 accepts
+    don = client.post(
+        "/api/donor/donations",
+        headers=_auth(donor_tok),
+        json={
+            "title": "Tracked Pongal & Chutney Batch",
+            "category": "South Indian Tiffin",
+            "quantity_kg": 14.0,
+            "portions": 28,
+            "storage_required": "Hot-Held",
+            "pickup_window": "19:00 – 20:00",
+            "expires_in_minutes": 120,
+        },
+    ).json()
+    did = don["id"]
+    assert client.post(f"/api/receiver/donations/{did}/claim", headers=_auth(rec_tok)).status_code == 200
+    assert client.post(f"/api/rider/tasks/{did}/accept", headers=_auth(rid1_tok)).status_code == 200
+
+    # Other rider MUST NOT update Rider 1's live location (404 IDOR guard)
+    assert client.post(
+        f"/api/rider/deliveries/{did}/location",
+        headers=_auth(rid2_tok),
+        json={"lat": 12.9716, "lng": 77.5946},
+    ).status_code == 404
+
+    # Invalid coordinates rejected (422)
+    assert client.post(
+        f"/api/rider/deliveries/{did}/location",
+        headers=_auth(rid1_tok),
+        json={"lat": 199.0, "lng": 77.5946},
+    ).status_code == 422
+
+    # Rider 1 pushes real GPS update
+    loc = client.post(
+        f"/api/rider/deliveries/{did}/location",
+        headers=_auth(rid1_tok),
+        json={"lat": 12.9784, "lng": 77.6408},
+    )
+    assert loc.status_code == 200
+    assert loc.json()["live_location"]["lat"] == pytest.approx(12.9784, abs=1e-4)
+    assert loc.json()["live_location"]["lng"] == pytest.approx(77.6408, abs=1e-4)
+
+    # Receiver sees live rider GPS location
+    rec_view = client.get(f"/api/receiver/claims/{did}", headers=_auth(rec_tok)).json()
+    assert rec_view["live_location"]["lat"] == pytest.approx(12.9784, abs=1e-4)
+
+    # Donor sees live rider GPS location (and NO private receiver handover code!)
+    donor_view = client.get(f"/api/donor/donations/{did}", headers=_auth(donor_tok)).json()
+    assert donor_view["live_location"]["lat"] == pytest.approx(12.9784, abs=1e-4)
+    assert "delivery_code" not in donor_view
+
+    # Admin tracking endpoint shows ALL active deliveries & live driver coordinates
+    adm_track = client.get("/api/admin/tracking", headers=_auth(admin_tok))
+    assert adm_track.status_code == 200
+    tracked_list = adm_track.json()["deliveries"]
+    match = next((x for x in tracked_list if x["id"] == did), None)
+    assert match is not None
+    assert match["live_location"]["lng"] == pytest.approx(77.6408, abs=1e-4)
+    assert "delivery_code" not in match
+
+    # Non-admin denied on /api/admin/tracking
+    assert client.get("/api/admin/tracking", headers=_auth(donor_tok)).status_code == 403
+    assert client.get("/api/admin/tracking", headers=_auth(rec_tok)).status_code == 403
+    assert client.get("/api/admin/tracking", headers=_auth(rid1_tok)).status_code == 403
+
+    # /api/auth/maps-config returns boolean configured + apiKey cleanly
+    mc = client.get("/api/auth/maps-config")
+    assert mc.status_code == 200
+    assert "configured" in mc.json() and "apiKey" in mc.json()

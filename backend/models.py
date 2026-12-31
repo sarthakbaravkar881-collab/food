@@ -133,6 +133,9 @@ class Donation(Base):
 
     pickup_temp_c = Column(Float, nullable=True)
     delivery_temp_c = Column(Float, nullable=True)
+    rider_lat = Column(Float, nullable=True)
+    rider_lng = Column(Float, nullable=True)
+    rider_location_updated_at = Column(String(40), nullable=True)
     delivery_code = Column(String(12), nullable=True)
     delivery_verified = Column(Boolean, default=False)
     receipt_note = Column(String(240), default="")
@@ -248,6 +251,12 @@ def migrate_db() -> None:
         if don_cols:
             if "parent_donation_id" not in don_cols:
                 conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN parent_donation_id VARCHAR(20)")
+            if "rider_lat" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN rider_lat FLOAT")
+            if "rider_lng" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN rider_lng FLOAT")
+            if "rider_location_updated_at" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN rider_location_updated_at VARCHAR(40)")
             if "delivery_code" not in don_cols:
                 conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN delivery_code VARCHAR(12)")
             if "delivery_verified" not in don_cols:
