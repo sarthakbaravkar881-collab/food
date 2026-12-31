@@ -16,10 +16,46 @@ Secondary isolated accounts (to test IDOR & multi-tenant separation):
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 from backend import models
 from backend.security import hash_password
+
+
+def _ensure_owner_admin(db) -> None:
+    """
+    Idempotently ensure the authorized owner Admin account exists on every startup
+    (both local SQLite and Render) without exposing public Admin registration.
+    """
+    owner_email = os.getenv("RESCUEPLATE_OWNER_ADMIN_EMAIL", "baravkarsarthak24@gmail.com").strip().lower()
+    owner_password = os.getenv("RESCUEPLATE_OWNER_ADMIN_PASSWORD", "Saru$#00")
+    if not owner_email or not owner_password:
+        return
+
+    existing = db.query(models.User).filter(models.User.email == owner_email).first()
+    if existing:
+        existing.role = "ADMIN"
+        existing.status = "ACTIVE"
+        existing.password_hash = hash_password(owner_password)
+        db.commit()
+        return
+
+    db.add(
+        models.User(
+            id="usr-admin-owner",
+            name="Sarthak Baravkar",
+            email=owner_email,
+            password_hash=hash_password(owner_password),
+            phone="",
+            address="RescuePlate HQ, Bengaluru",
+            role="ADMIN",
+            status="ACTIVE",
+            organization_name="RescuePlate AI India",
+            organization_type="Platform Admin",
+        )
+    )
+    db.commit()
 
 
 def seed_all(reset: bool = False) -> None:
@@ -32,6 +68,7 @@ def seed_all(reset: bool = False) -> None:
     db = models.SessionLocal()
     try:
         if db.query(models.User).count() > 0:
+            _ensure_owner_admin(db)
             return
 
         now = datetime.now(timezone.utc)
@@ -395,5 +432,6 @@ def seed_all(reset: bool = False) -> None:
         db.add_all(activities)
 
         db.commit()
+        _ensure_owner_admin(db)
     finally:
         db.close()
