@@ -22,7 +22,6 @@ Run locally:
 
 from __future__ import annotations
 
-import asyncio
 import hmac
 import json
 import os
@@ -31,7 +30,7 @@ import re
 import secrets
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -72,60 +71,6 @@ EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 
 def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _compute_expiry(created_at: str | None, expires_in_minutes: int | None) -> tuple[str | None, int | None]:
-    """Return (expires_at_iso, remaining_seconds) derived from created_at + expires_in_minutes."""
-    if not created_at:
-        return None, None
-    try:
-        dt = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        mins = max(1, int(expires_in_minutes or 60))
-        exp_dt = dt + timedelta(minutes=mins)
-        rem = max(0, int((exp_dt - datetime.now(timezone.utc)).total_seconds()))
-        return exp_dt.isoformat(), rem
-    except Exception:
-        return None, None
-
-
-def _expire_stale_donations(db: Session) -> int:
-    """
-    Automatically mark unclaimed donations as EXPIRED once their expiry window passes,
-    removing them immediately from Receiver Available Food and Rider Awaiting queues.
-    """
-    candidates = (
-        db.query(Donation)
-        .filter(Donation.status.in_(("PENDING", "REVIEW_REQUIRED", "AVAILABLE")))
-        .all()
-    )
-    expired_count = 0
-    now_iso = _utcnow()
-    for d in candidates:
-        _exp_iso, rem = _compute_expiry(d.created_at, d.expires_in_minutes)
-        if rem is not None and rem <= 0:
-            d.status = "EXPIRED"
-            d.updated_at = now_iso
-            expired_count += 1
-            _notify(
-                db,
-                d.donor_id,
-                "DONOR",
-                f"Listing expired & removed: {d.id}",
-                f"{d.title} reached its {d.expires_in_minutes}-minute expiry window without a claim and was removed automatically.",
-                "/donor/donations",
-            )
-            _log_activity(
-                db,
-                None,
-                "ADMIN",
-                f"Auto-expired {d.id}",
-                f"{d.title} ({d.expires_in_minutes} min window elapsed)",
-            )
-    if expired_count:
-        db.commit()
-    return expired_count
 
 
 def _check_email(value: str) -> str:
@@ -178,7 +123,6 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
     receiver = db.query(User).filter(User.id == d.receiver_id).first() if d.receiver_id else None
     rider = db.query(User).filter(User.id == d.rider_id).first() if d.rider_id else None
 
-    expires_at_iso, rem_seconds = _compute_expiry(d.created_at, d.expires_in_minutes)
     base = {
         "id": d.id,
         "parent_donation_id": d.parent_donation_id,
@@ -190,8 +134,6 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         "temp_c": d.temp_c,
         "pickup_window": d.pickup_window,
         "expires_in_minutes": d.expires_in_minutes,
-        "expires_at": expires_at_iso,
-        "remaining_seconds": rem_seconds if d.status in ("PENDING", "REVIEW_REQUIRED", "AVAILABLE") else None,
         "urgency": d.urgency,
         "dietary_tags": json.loads(d.dietary_tags or "[]"),
         "status": d.status,
@@ -221,29 +163,12 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         else None
     )
 
-    pickup_coords = (
-        {"lat": round(float(d.pickup_lat), 6), "lng": round(float(d.pickup_lng), 6)}
-        if d.pickup_lat is not None and d.pickup_lng is not None
-        else None
-    )
-    dropoff_addr = (d.dropoff_address or "").strip() or (receiver.address if receiver else "")
-    dropoff_coords = (
-        {"lat": round(float(d.dropoff_lat), 6), "lng": round(float(d.dropoff_lng), 6)}
-        if d.dropoff_lat is not None and d.dropoff_lng is not None
-        else None
-    )
-
     if view_as == "DONOR":
         base["pickup_address"] = d.pickup_address
-        if pickup_coords:
-            base["pickup_coords"] = pickup_coords
         if receiver:
             base["assigned_ngo"] = {"name": receiver.organization_name, "operating_hours": receiver.operating_hours}
             if d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"):
-                base["dropoff_address"] = dropoff_addr
-                base["dropoff_area"] = ", ".join([p.strip() for p in (dropoff_addr or "Bengaluru").split(",")[-2:] if p.strip()]) or "Bengaluru"
-                if dropoff_coords:
-                    base["dropoff_coords"] = dropoff_coords
+                base["dropoff_area"] = ", ".join([p.strip() for p in (receiver.address or "Bengaluru").split(",")[-2:] if p.strip()]) or "Bengaluru"
         if rider:
             base["assigned_rider"] = {"name": rider.name, "vehicle_type": rider.vehicle_type}
         if d.rider_id:
@@ -252,11 +177,7 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         # Show donor pickup address, phone, rider details & live GPS ONLY after authorized claim
         if assigned_to_viewer:
             base["pickup_address"] = d.pickup_address
-            base["dropoff_address"] = dropoff_addr
-            if pickup_coords:
-                base["pickup_coords"] = pickup_coords
-            if dropoff_coords:
-                base["dropoff_coords"] = dropoff_coords
+            base["dropoff_address"] = receiver.address if receiver else ""
             if d.delivery_code and d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"):
                 base["delivery_code"] = d.delivery_code
             if donor:
@@ -279,16 +200,12 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
             if d.rider_id:
                 base["live_location"] = live_loc
     elif view_as == "RIDER":
-        # Show pickup/delivery addresses, coords, contacts & live GPS ONLY once assigned to this rider
+        # Show pickup/delivery addresses, contacts & live GPS ONLY once assigned to this rider
         base["pickup_area"] = (d.pickup_address or "Bengaluru").split(",")[-2].strip() if "," in (d.pickup_address or "") else "Bengaluru"
-        base["dropoff_area"] = (dropoff_addr or "Bengaluru").split(",")[-2].strip() if "," in (dropoff_addr or "") else "Bengaluru"
+        base["dropoff_area"] = (receiver.address or "Bengaluru").split(",")[-2].strip() if receiver and "," in (receiver.address or "") else "Bengaluru"
         if assigned_to_viewer:
             base["pickup_address"] = d.pickup_address
-            base["dropoff_address"] = dropoff_addr
-            if pickup_coords:
-                base["pickup_coords"] = pickup_coords
-            if dropoff_coords:
-                base["dropoff_coords"] = dropoff_coords
+            base["dropoff_address"] = receiver.address if receiver else ""
             base["live_location"] = live_loc
             if donor:
                 base["donor_contact"] = {"name": donor.name, "org": donor.organization_name, "phone": donor.phone}
@@ -299,11 +216,7 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         base["receiver_id"] = d.receiver_id
         base["rider_id"] = d.rider_id
         base["pickup_address"] = d.pickup_address
-        base["dropoff_address"] = dropoff_addr
-        if pickup_coords:
-            base["pickup_coords"] = pickup_coords
-        if dropoff_coords:
-            base["dropoff_coords"] = dropoff_coords
+        base["dropoff_address"] = receiver.address if receiver else ""
         base["live_location"] = live_loc
 
     return base
@@ -327,31 +240,12 @@ def _ngo_user_to_match_dict(u: User) -> dict:
     }
 
 
-async def _expiry_sweeper_loop() -> None:
-    """Periodic 30-second background sweep removing expired unclaimed donations."""
-    while True:
-        await asyncio.sleep(30)
-        try:
-            if models.SessionLocal is not None:
-                db = models.SessionLocal()
-                try:
-                    _expire_stale_donations(db)
-                finally:
-                    db.close()
-        except Exception:
-            pass
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     models.create_tables()
     seed.seed_all(reset=False)
     init_firebase_admin()
-    sweeper = asyncio.create_task(_expiry_sweeper_loop())
-    try:
-        yield
-    finally:
-        sweeper.cancel()
+    yield
 
 
 app = FastAPI(
@@ -456,10 +350,8 @@ class DonationCreateRequest(BaseModel):
     storage_required: Literal["Ambient", "Refrigerated", "Hot-Held", "Frozen"] = "Hot-Held"
     temp_c: float = Field(ge=-30, le=100, default=58.0)
     pickup_address: str | None = None
-    pickup_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
-    pickup_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
     pickup_window: str = Field(min_length=2, max_length=80)
-    expires_in_minutes: int = Field(ge=1, le=720, default=60)
+    expires_in_minutes: int = Field(ge=15, le=720, default=120)
     urgency: Literal["Normal", "Soon"] = "Normal"
     dietary_tags: list[str] = Field(default_factory=lambda: ["Pure Veg"])
 
@@ -1047,7 +939,6 @@ donor_router = APIRouter(prefix="/api/donor", tags=["Donor Portal"])
 
 @donor_router.get("/dashboard")
 def donor_dashboard(user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
-    _expire_stale_donations(db)
     mine = db.query(Donation).filter(Donation.donor_id == user.id).order_by(Donation.created_at.desc()).all()
     delivered = [d for d in mine if d.status == "DELIVERED"]
     active = [d for d in mine if d.status in ("AVAILABLE", "CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "REVIEW_REQUIRED")]
@@ -1072,14 +963,12 @@ def donor_dashboard(user: User = Depends(require_donor()), db: Session = Depends
 
 @donor_router.get("/donations")
 def donor_list_donations(user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
-    _expire_stale_donations(db)
     rows = db.query(Donation).filter(Donation.donor_id == user.id).order_by(Donation.created_at.desc()).all()
     return {"donations": [_serialize_donation(d, db, "DONOR") for d in rows]}
 
 
 @donor_router.get("/donations/{donation_id}")
 def donor_get_donation(donation_id: str, user: User = Depends(require_donor()), db: Session = Depends(get_db)) -> dict:
-    _expire_stale_donations(db)
     d = db.query(Donation).filter(Donation.id == donation_id, Donation.donor_id == user.id).first()
     if not d:
         raise HTTPException(status_code=404, detail="Donation not found.")
@@ -1102,8 +991,6 @@ def donor_create_donation(payload: DonationCreateRequest, user: User = Depends(r
         storage_required=payload.storage_required,
         temp_c=payload.temp_c,
         pickup_address=(payload.pickup_address or user.address).strip(),
-        pickup_lat=round(float(payload.pickup_lat), 6) if payload.pickup_lat is not None else None,
-        pickup_lng=round(float(payload.pickup_lng), 6) if payload.pickup_lng is not None else None,
         pickup_window=payload.pickup_window.strip(),
         expires_in_minutes=payload.expires_in_minutes,
         urgency=payload.urgency,
@@ -1242,7 +1129,6 @@ receiver_router = APIRouter(prefix="/api/receiver", tags=["Receiver Portal"])
 
 @receiver_router.get("/dashboard")
 def receiver_dashboard(user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
-    _expire_stale_donations(db)
     avail_count = db.query(Donation).filter(Donation.status == "AVAILABLE").count()
     my_claims = db.query(Donation).filter(Donation.receiver_id == user.id).order_by(Donation.updated_at.desc()).all()
     delivered_kg = round(sum(d.quantity_kg for d in my_claims if d.status == "DELIVERED"), 1)
@@ -1263,16 +1149,12 @@ def receiver_dashboard(user: User = Depends(require_receiver()), db: Session = D
 
 @receiver_router.get("/available-food")
 def receiver_available_food(user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
-    _expire_stale_donations(db)
     rows = db.query(Donation).filter(Donation.status == "AVAILABLE").order_by(Donation.created_at.desc()).all()
     return {"donations": [_serialize_donation(d, db, "RECEIVER", assigned_to_viewer=False) for d in rows]}
 
 
 class ClaimDonationRequest(BaseModel):
     requested_kg: float | None = Field(default=None, le=1000)
-    dropoff_address: str | None = Field(default=None, max_length=240)
-    dropoff_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
-    dropoff_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
 
 
 @receiver_router.post("/donations/{donation_id}/claim")
@@ -1282,7 +1164,6 @@ def receiver_claim_donation(
     user: User = Depends(require_receiver()),
     db: Session = Depends(get_db),
 ) -> dict:
-    _expire_stale_donations(db)
     d = db.query(Donation).filter(Donation.id == donation_id).first()
     if not d:
         raise HTTPException(status_code=404, detail="Donation not found.")
@@ -1300,13 +1181,6 @@ def receiver_claim_donation(
             raise HTTPException(status_code=400, detail=f"Only {avail_kg} kg is currently available to claim.")
 
     handover_code = f"{secrets.randbelow(900000) + 100000}"
-    claim_dropoff_addr = (
-        (payload.dropoff_address or "").strip()
-        if payload is not None
-        else ""
-    ) or (user.address or "").strip()
-    claim_dropoff_lat = round(float(payload.dropoff_lat), 6) if (payload is not None and payload.dropoff_lat is not None) else None
-    claim_dropoff_lng = round(float(payload.dropoff_lng), 6) if (payload is not None and payload.dropoff_lng is not None) else None
 
     # Partial claim: atomically decrement parent listing & create independent child batch
     if req_kg is not None and req_kg < avail_kg - 1e-6:
@@ -1341,11 +1215,6 @@ def receiver_claim_donation(
             storage_required=d.storage_required,
             temp_c=d.temp_c,
             pickup_address=d.pickup_address,
-            pickup_lat=d.pickup_lat,
-            pickup_lng=d.pickup_lng,
-            dropoff_address=claim_dropoff_addr,
-            dropoff_lat=claim_dropoff_lat,
-            dropoff_lng=claim_dropoff_lng,
             pickup_window=d.pickup_window,
             expires_in_minutes=d.expires_in_minutes,
             urgency=d.urgency,
@@ -1376,16 +1245,7 @@ def receiver_claim_donation(
     stmt = (
         update(Donation)
         .where(Donation.id == donation_id, Donation.status == "AVAILABLE")
-        .values(
-            status="CLAIMED",
-            receiver_id=user.id,
-            dropoff_address=claim_dropoff_addr,
-            dropoff_lat=claim_dropoff_lat,
-            dropoff_lng=claim_dropoff_lng,
-            delivery_code=handover_code,
-            delivery_verified=False,
-            updated_at=_utcnow(),
-        )
+        .values(status="CLAIMED", receiver_id=user.id, delivery_code=handover_code, delivery_verified=False, updated_at=_utcnow())
     )
     res = db.execute(stmt)
     if res.rowcount != 1:
@@ -1549,7 +1409,6 @@ def rider_dashboard(user: User = Depends(require_rider()), db: Session = Depends
 
 @rider_router.get("/tasks")
 def rider_list_tasks(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
-    _expire_stale_donations(db)
     claimed_rows = db.query(Donation).filter(Donation.status == "CLAIMED", Donation.rider_id.is_(None)).order_by(Donation.updated_at.desc()).all()
     available_rows = db.query(Donation).filter(Donation.status == "AVAILABLE").order_by(Donation.created_at.desc()).all()
     awaiting_preview = []
@@ -1853,7 +1712,6 @@ def admin_update_user_status(target_user_id: str, payload: AdminUserStatusReques
 
 @admin_router.get("/donations")
 def admin_list_donations(status_filter: str | None = Query(default=None, alias="status"), user: User = Depends(require_admin()), db: Session = Depends(get_db)) -> dict:
-    _expire_stale_donations(db)
     q = db.query(Donation)
     if status_filter and status_filter != "ALL":
         q = q.filter(Donation.status == status_filter)
