@@ -114,6 +114,31 @@ def _log_activity(db: Session, actor_id: str | None, role: str, title: str, desc
     db.add(ActivityLog(actor_user_id=actor_id, role=role, title=title, description=desc, created_at=_utcnow()))
 
 
+def _resolve_dish_image(title: str | None, category: str | None, image_url: str | None = None) -> str:
+    """Return a proper Indian dish photograph matching the dish name/category (never generic veggies)."""
+    custom = (image_url or "").strip()
+    if custom and (custom.startswith("/assets/") or custom.startswith("https://") or custom.startswith("http://")):
+        return custom
+    t = f"{title or ''} {category or ''}".lower()
+    if any(k in t for k in ("biryani", "hyderabadi", "dum", "tehri")):
+        return "/assets/dish-biryani.jpg"
+    if any(k in t for k in ("dosa", "idli", "vada", "sambar", "uttapam", "pongal", "upma", "chutney", "appam", "tiffin")):
+        return "/assets/dish-dosa-tiffin.jpg"
+    if any(k in t for k in ("samosa", "jalebi", "gulab", "jamun", "laddu", "halwa", "dhokla", "poha", "sweet", "snack", "mithai", "pakora", "kachori", "barfi", "kheer")):
+        return "/assets/dish-sweets-snacks.jpg"
+    if any(k in t for k in ("rajma", "chawal", "khichdi", "pulao", "curd rice", "lemon rice", "bisi bele", "fried rice", "jeera rice")):
+        return "/assets/dish-pulao-khichdi.jpg"
+    if any(k in t for k in ("paneer", "dal", "naan", "roti", "chapati", "paratha", "chole", "sabzi", "thali", "curry", "butter", "kadai", "malai", "kofta", "pav", "bhaji")):
+        return "/assets/dish-north-thali.jpg"
+    cat_map = {
+        "South Indian Tiffin": "/assets/dish-dosa-tiffin.jpg",
+        "Biryani & Rice": "/assets/dish-biryani.jpg",
+        "Sweets & Snacks": "/assets/dish-sweets-snacks.jpg",
+        "North Indian Thali": "/assets/dish-north-thali.jpg",
+    }
+    return cat_map.get(category or "", "/assets/dish-north-thali.jpg")
+
+
 def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_viewer: bool = False) -> dict:
     """
     Minimum-necessary field serialization based on role & relationship.
@@ -128,6 +153,7 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         "parent_donation_id": d.parent_donation_id,
         "title": d.title,
         "category": d.category,
+        "image_url": _resolve_dish_image(d.title, d.category, getattr(d, "image_url", "")),
         "quantity_kg": d.quantity_kg,
         "portions": d.portions,
         "storage_required": d.storage_required,
@@ -163,12 +189,29 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         else None
     )
 
+    pickup_coords = (
+        {"lat": round(float(d.pickup_lat), 6), "lng": round(float(d.pickup_lng), 6)}
+        if d.pickup_lat is not None and d.pickup_lng is not None
+        else None
+    )
+    dropoff_addr = (d.dropoff_address or "").strip() or (receiver.address if receiver else "")
+    dropoff_coords = (
+        {"lat": round(float(d.dropoff_lat), 6), "lng": round(float(d.dropoff_lng), 6)}
+        if d.dropoff_lat is not None and d.dropoff_lng is not None
+        else None
+    )
+
     if view_as == "DONOR":
         base["pickup_address"] = d.pickup_address
+        if pickup_coords:
+            base["pickup_coords"] = pickup_coords
         if receiver:
             base["assigned_ngo"] = {"name": receiver.organization_name, "operating_hours": receiver.operating_hours}
             if d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"):
-                base["dropoff_area"] = ", ".join([p.strip() for p in (receiver.address or "Bengaluru").split(",")[-2:] if p.strip()]) or "Bengaluru"
+                base["dropoff_address"] = dropoff_addr
+                base["dropoff_area"] = ", ".join([p.strip() for p in (dropoff_addr or "Bengaluru").split(",")[-2:] if p.strip()]) or "Bengaluru"
+                if dropoff_coords:
+                    base["dropoff_coords"] = dropoff_coords
         if rider:
             base["assigned_rider"] = {"name": rider.name, "vehicle_type": rider.vehicle_type}
         if d.rider_id:
@@ -177,7 +220,11 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         # Show donor pickup address, phone, rider details & live GPS ONLY after authorized claim
         if assigned_to_viewer:
             base["pickup_address"] = d.pickup_address
-            base["dropoff_address"] = receiver.address if receiver else ""
+            base["dropoff_address"] = dropoff_addr
+            if pickup_coords:
+                base["pickup_coords"] = pickup_coords
+            if dropoff_coords:
+                base["dropoff_coords"] = dropoff_coords
             if d.delivery_code and d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"):
                 base["delivery_code"] = d.delivery_code
             if donor:
@@ -202,10 +249,14 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
     elif view_as == "RIDER":
         # Show pickup/delivery addresses, contacts & live GPS ONLY once assigned to this rider
         base["pickup_area"] = (d.pickup_address or "Bengaluru").split(",")[-2].strip() if "," in (d.pickup_address or "") else "Bengaluru"
-        base["dropoff_area"] = (receiver.address or "Bengaluru").split(",")[-2].strip() if receiver and "," in (receiver.address or "") else "Bengaluru"
+        base["dropoff_area"] = (dropoff_addr or "Bengaluru").split(",")[-2].strip() if "," in (dropoff_addr or "") else "Bengaluru"
         if assigned_to_viewer:
             base["pickup_address"] = d.pickup_address
-            base["dropoff_address"] = receiver.address if receiver else ""
+            base["dropoff_address"] = dropoff_addr
+            if pickup_coords:
+                base["pickup_coords"] = pickup_coords
+            if dropoff_coords:
+                base["dropoff_coords"] = dropoff_coords
             base["live_location"] = live_loc
             if donor:
                 base["donor_contact"] = {"name": donor.name, "org": donor.organization_name, "phone": donor.phone}
@@ -216,7 +267,11 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         base["receiver_id"] = d.receiver_id
         base["rider_id"] = d.rider_id
         base["pickup_address"] = d.pickup_address
-        base["dropoff_address"] = receiver.address if receiver else ""
+        base["dropoff_address"] = dropoff_addr
+        if pickup_coords:
+            base["pickup_coords"] = pickup_coords
+        if dropoff_coords:
+            base["dropoff_coords"] = dropoff_coords
         base["live_location"] = live_loc
 
     return base
@@ -345,13 +400,16 @@ class RiderRegisterRequest(BaseModel):
 class DonationCreateRequest(BaseModel):
     title: str = Field(min_length=2, max_length=160)
     category: str = Field(default="South Indian Tiffin")
+    image_url: str | None = Field(default=None, max_length=400)
     quantity_kg: float = Field(gt=0, le=1000)
     portions: int = Field(ge=1, le=2000)
     storage_required: Literal["Ambient", "Refrigerated", "Hot-Held", "Frozen"] = "Hot-Held"
     temp_c: float = Field(ge=-30, le=100, default=58.0)
     pickup_address: str | None = None
+    pickup_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    pickup_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
     pickup_window: str = Field(min_length=2, max_length=80)
-    expires_in_minutes: int = Field(ge=15, le=720, default=120)
+    expires_in_minutes: int = Field(ge=1, le=720, default=60)
     urgency: Literal["Normal", "Soon"] = "Normal"
     dietary_tags: list[str] = Field(default_factory=lambda: ["Pure Veg"])
 
@@ -986,11 +1044,14 @@ def donor_create_donation(payload: DonationCreateRequest, user: User = Depends(r
         donor_id=user.id,
         title=payload.title.strip(),
         category=payload.category,
+        image_url=_resolve_dish_image(payload.title, payload.category, payload.image_url),
         quantity_kg=payload.quantity_kg,
         portions=payload.portions,
         storage_required=payload.storage_required,
         temp_c=payload.temp_c,
         pickup_address=(payload.pickup_address or user.address).strip(),
+        pickup_lat=round(float(payload.pickup_lat), 6) if payload.pickup_lat is not None else None,
+        pickup_lng=round(float(payload.pickup_lng), 6) if payload.pickup_lng is not None else None,
         pickup_window=payload.pickup_window.strip(),
         expires_in_minutes=payload.expires_in_minutes,
         urgency=payload.urgency,
@@ -1155,6 +1216,9 @@ def receiver_available_food(user: User = Depends(require_receiver()), db: Sessio
 
 class ClaimDonationRequest(BaseModel):
     requested_kg: float | None = Field(default=None, le=1000)
+    dropoff_address: str | None = Field(default=None, max_length=240)
+    dropoff_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    dropoff_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
 
 
 @receiver_router.post("/donations/{donation_id}/claim")
@@ -1181,6 +1245,9 @@ def receiver_claim_donation(
             raise HTTPException(status_code=400, detail=f"Only {avail_kg} kg is currently available to claim.")
 
     handover_code = f"{secrets.randbelow(900000) + 100000}"
+    claim_dropoff_addr = ((payload.dropoff_address or "").strip() if payload is not None else "") or (user.address or "").strip()
+    claim_dropoff_lat = round(float(payload.dropoff_lat), 6) if (payload is not None and payload.dropoff_lat is not None) else None
+    claim_dropoff_lng = round(float(payload.dropoff_lng), 6) if (payload is not None and payload.dropoff_lng is not None) else None
 
     # Partial claim: atomically decrement parent listing & create independent child batch
     if req_kg is not None and req_kg < avail_kg - 1e-6:
@@ -1210,11 +1277,17 @@ def receiver_claim_donation(
             receiver_id=user.id,
             title=d.title,
             category=d.category,
+            image_url=_resolve_dish_image(d.title, d.category, getattr(d, "image_url", "")),
             quantity_kg=claim_kg,
             portions=claim_portions,
             storage_required=d.storage_required,
             temp_c=d.temp_c,
             pickup_address=d.pickup_address,
+            pickup_lat=d.pickup_lat,
+            pickup_lng=d.pickup_lng,
+            dropoff_address=claim_dropoff_addr,
+            dropoff_lat=claim_dropoff_lat,
+            dropoff_lng=claim_dropoff_lng,
             pickup_window=d.pickup_window,
             expires_in_minutes=d.expires_in_minutes,
             urgency=d.urgency,
@@ -1245,7 +1318,16 @@ def receiver_claim_donation(
     stmt = (
         update(Donation)
         .where(Donation.id == donation_id, Donation.status == "AVAILABLE")
-        .values(status="CLAIMED", receiver_id=user.id, delivery_code=handover_code, delivery_verified=False, updated_at=_utcnow())
+        .values(
+            status="CLAIMED",
+            receiver_id=user.id,
+            dropoff_address=claim_dropoff_addr,
+            dropoff_lat=claim_dropoff_lat,
+            dropoff_lng=claim_dropoff_lng,
+            delivery_code=handover_code,
+            delivery_verified=False,
+            updated_at=_utcnow(),
+        )
     )
     res = db.execute(stmt)
     if res.rowcount != 1:
@@ -1800,6 +1882,48 @@ def admin_mark_all_read(user: User = Depends(require_admin()), db: Session = Dep
 
 
 # -------------------- Public Landing Endpoints --------------------
+
+_INDIAN_LOCATIONS = [
+    {"label": "Indiranagar, 100 Feet Road, Bengaluru", "lat": 12.9784, "lng": 77.6408},
+    {"label": "Koramangala, 80 Feet Road, Bengaluru", "lat": 12.9352, "lng": 77.6245},
+    {"label": "Jayanagar 4th Block, Bengaluru", "lat": 12.9299, "lng": 77.5838},
+    {"label": "HSR Layout Sector 2, Bengaluru", "lat": 12.9116, "lng": 77.6474},
+    {"label": "Whitefield Main Road, Bengaluru", "lat": 12.9698, "lng": 77.7500},
+    {"label": "MG Road, Ashok Nagar, Bengaluru", "lat": 12.9756, "lng": 77.6066},
+    {"label": "Malleswaram 8th Cross, Bengaluru", "lat": 13.0031, "lng": 77.5643},
+    {"label": "JP Nagar Phase 2, Bengaluru", "lat": 12.9063, "lng": 77.5857},
+    {"label": "Electronic City Phase 1, Bengaluru", "lat": 12.8456, "lng": 77.6603},
+    {"label": "Banjara Hills Road No 12, Hyderabad", "lat": 17.4126, "lng": 78.4482},
+    {"label": "Jubilee Hills Check Post, Hyderabad", "lat": 17.4326, "lng": 78.4071},
+    {"label": "Hitech City, Madhapur, Hyderabad", "lat": 17.4483, "lng": 78.3915},
+    {"label": "Shivajinagar, FC Road, Pune", "lat": 18.5204, "lng": 73.8415},
+    {"label": "Kothrud, Paud Road, Pune", "lat": 18.5074, "lng": 73.8077},
+    {"label": "Hinjewadi Phase 1, Pune", "lat": 18.5913, "lng": 73.7389},
+    {"label": "Wakad, Pimpri-Chinchwad, Pune", "lat": 18.5975, "lng": 73.7644},
+    {"label": "Bandra West, Linking Road, Mumbai", "lat": 19.0596, "lng": 72.8295},
+    {"label": "Andheri West, Veera Desai Road, Mumbai", "lat": 19.1364, "lng": 72.8296},
+    {"label": "Dadar East, Mumbai", "lat": 19.0178, "lng": 72.8478},
+    {"label": "Connaught Place, New Delhi", "lat": 28.6315, "lng": 77.2167},
+    {"label": "Saket District Centre, New Delhi", "lat": 28.5245, "lng": 77.2066},
+    {"label": "T Nagar, Pondy Bazaar, Chennai", "lat": 13.0418, "lng": 80.2341},
+    {"label": "Anna Nagar East, Chennai", "lat": 13.0850, "lng": 80.2101},
+    {"label": "Salt Lake Sector V, Kolkata", "lat": 22.5726, "lng": 88.4310},
+    {"label": "SG Highway, Navrangpura, Ahmedabad", "lat": 23.0396, "lng": 72.5566},
+]
+
+
+@app.get("/api/locations/suggest")
+def suggest_indian_locations(q: str = Query(default="", max_length=120)) -> dict:
+    """Fast built-in Indian locality recommendations with exact coordinates."""
+    query = q.strip().lower()
+    if not query:
+        return {"suggestions": _INDIAN_LOCATIONS[:8]}
+    matches = [loc for loc in _INDIAN_LOCATIONS if query in loc["label"].lower()]
+    if not matches:
+        tokens = [tok for tok in query.split() if len(tok) >= 2]
+        matches = [loc for loc in _INDIAN_LOCATIONS if any(tok in loc["label"].lower() for tok in tokens)]
+    return {"suggestions": matches[:8]}
+
 
 @app.get("/api/health")
 def health_check() -> dict:
