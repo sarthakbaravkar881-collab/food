@@ -221,6 +221,7 @@
               <h1 class="topbar-title">${esc(title)}</h1>
             </div>
             <div class="topbar-right">
+              <span class="gps-badge" id="live-sync-pill" title="Auto-syncs every 5s when data changes in another tab or browser"><i class="gps-dot"></i>Live Sync</span>
               ${searchPlaceholder ? `<div class="search-box">${ICON.search}<input type="search" id="table-search" placeholder="${esc(searchPlaceholder)}" /></div>` : ''}
               <a href="${cfg.notif}" class="icon-btn" aria-label="Notifications">${ICON.bell}${hasUnread ? '<span class="notif-dot"></span>' : ''}</a>
               <div class="dropdown-wrap">
@@ -1577,6 +1578,64 @@
     });
   }
 
+  const LIVE_SYNC_ENDPOINTS = {
+    '/donor/dashboard': '/api/donor/dashboard',
+    '/donor/donations': '/api/donor/donations',
+    '/receiver/dashboard': '/api/receiver/dashboard',
+    '/receiver/available-food': '/api/receiver/available-food',
+    '/receiver/claims': '/api/receiver/claims',
+    '/rider/dashboard': '/api/rider/dashboard',
+    '/rider/tasks': '/api/rider/tasks',
+    '/rider/active-delivery': '/api/rider/active-delivery',
+    '/admin/dashboard': '/api/admin/dashboard',
+    '/admin/donations': '/api/admin/donations',
+    '/admin/deliveries': '/api/admin/tracking',
+  };
+
+  let _syncTimer = null;
+  let _lastSyncSig = null;
+
+  function _compactSig(data) {
+    try {
+      return JSON.stringify(data);
+    } catch {
+      return '';
+    }
+  }
+
+  function startLiveSync(user) {
+    if (_syncTimer) { clearInterval(_syncTimer); _syncTimer = null; }
+    const endpoint = LIVE_SYNC_ENDPOINTS[path];
+    if (!endpoint) return;
+
+    // Capture initial baseline signature without blocking UI
+    api(endpoint).then((d) => { _lastSyncSig = _compactSig(d); }).catch(() => {});
+
+    _syncTimer = setInterval(async () => {
+      if (document.hidden) return;
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const tm = document.getElementById('task-modal');
+      if ((tm && !tm.hidden) || document.getElementById('live-track-modal')) return;
+      // Don't interrupt checkboxes selected for multi-order batch pickup
+      if (document.querySelector('[data-sel-task]:checked')) return;
+
+      try {
+        const fresh = await api(endpoint);
+        const sig = _compactSig(fresh);
+        if (_lastSyncSig !== null && sig !== _lastSyncSig) {
+          _lastSyncSig = sig;
+          await renderRoute(user);
+          toast('Live update synced!');
+        } else {
+          _lastSyncSig = sig;
+        }
+      } catch {
+        // Silent background retry next tick
+      }
+    }, 5000);
+  }
+
   async function boot() {
     if (!getToken()) { window.location.href = expectedLogin(); return; }
     root.innerHTML = `<div style="padding:48px;max-width:1200px;margin:auto"><div class="kpi-grid"><div class="skel" style="height:120px"></div><div class="skel" style="height:120px"></div><div class="skel" style="height:120px"></div><div class="skel" style="height:120px"></div></div><div class="skel" style="height:280px"></div></div>`;
@@ -1586,6 +1645,7 @@
       if (path === '/403') return render403(user, document.referrer || '/restricted');
       if (routeRequiredRole && user.role !== routeRequiredRole) return render403(user, path);
       await renderRoute(user);
+      startLiveSync(user);
     } catch (err) {
       root.innerHTML = `<div class="denied-wrap"><div class="denied-card"><h1>Session Error</h1><p>${esc(err.message)}</p><a href="/login" class="btn btn-accent">Return to sign in</a></div></div>`;
     }
