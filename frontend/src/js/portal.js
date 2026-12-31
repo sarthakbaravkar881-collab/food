@@ -788,18 +788,25 @@
               </div>
               <div class="food-body">
                 <h3>${esc(x.title)}</h3>
-                <span class="sub">${esc(x.donor_org)} · <strong>${x.quantity_kg} kg</strong> (${x.portions} plates available)</span>
+                <div class="food-meta-strong">
+                  <span>${esc(x.donor_org)}</span>
+                  <span>·</span>
+                  <strong>${x.quantity_kg} kg</strong>
+                  <span>(${x.portions} plates)</span>
+                </div>
                 <div class="tags">${x.dietary_tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
                 <div class="partial-claim-bar">
-                  <div class="partial-claim-row">
-                    <label for="qty-${x.id}">Need:</label>
-                    <input type="number" class="partial-qty-input" id="qty-${x.id}" data-claim-qty="${x.id}" data-max-kg="${x.quantity_kg}" data-max-plates="${x.portions}" min="0.5" max="${x.quantity_kg}" step="0.5" value="${x.quantity_kg}" />
-                    <span>/ ${x.quantity_kg} kg</span>
+                  <div class="partial-claim-head">
+                    <label for="qty-${x.id}">Claim Quantity</label>
                     <span class="partial-est" id="est-${x.id}">≈ ${x.portions} plates</span>
+                  </div>
+                  <div class="partial-claim-row">
+                    <input type="number" class="partial-qty-input" id="qty-${x.id}" data-claim-qty="${x.id}" data-max-kg="${x.quantity_kg}" data-max-plates="${x.portions}" min="0.5" max="${x.quantity_kg}" step="0.5" value="${x.quantity_kg}" />
+                    <span class="partial-qty-unit">of <strong>${x.quantity_kg} kg</strong> available</span>
                   </div>
                 </div>
                 <div class="food-foot">
-                  <span class="sub">${esc(x.pickup_window)}</span>
+                  <span class="sub" style="margin:0">Pickup: <strong>${esc(x.pickup_window)}</strong></span>
                   <button type="button" class="btn btn-accent btn-sm" data-claim="${x.id}">Claim ${x.quantity_kg} kg</button>
                 </div>
               </div>

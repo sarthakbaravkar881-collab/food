@@ -879,12 +879,13 @@ tbody tr:hover {
 }
 
 .delivery-cell-thumb {
-  width: 44px;
-  height: 36px;
-  border-radius: 8px;
+  width: 48px;
+  height: 40px;
+  border-radius: 10px;
   object-fit: cover;
   flex-shrink: 0;
   background: var(--subtle);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }
 
 .food-card.is-clickable {
@@ -1094,32 +1095,46 @@ tbody tr:hover {
 /* Partial Quantity Claim Controls (Receiver Available Food) */
 .partial-claim-bar {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
   background: var(--bg);
   border: 1px solid var(--border);
-  margin-top: 4px;
+  margin-top: 2px;
+}
+
+.partial-claim-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .partial-claim-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.78rem;
+  gap: 10px;
+  font-size: 0.82rem;
   color: var(--muted);
+  flex-wrap: nowrap;
 }
 
 .partial-qty-input {
-  width: 82px;
-  height: 34px;
-  padding: 0 9px;
-  border-radius: 8px;
+  width: 96px;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 9px;
   border: 1px solid var(--border-strong);
   background: #fff;
   font-weight: 700;
   color: var(--text);
-  font-size: 0.86rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .partial-qty-input:focus {
@@ -1129,10 +1144,15 @@ tbody tr:hover {
 }
 
 .partial-est {
-  margin-left: auto;
-  font-size: 0.73rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 700;
   color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 /* Assigned Rider Detail Card (Receiver Claims & Dashboard) */
@@ -1415,26 +1435,28 @@ tbody tr:hover {
   color: #991b1b;
 }
 
-/* Food Cards (Receiver Browse) */
+/* Food Cards (Receiver Browse & Rider Queue) */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 22px;
 }
 
 .food-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-card);
+  border-radius: 18px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.035);
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease), border-color 0.2s var(--ease);
 }
 
 .food-card:hover {
   transform: translateY(-3px);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.08);
+  border-color: var(--border-strong);
 }
 
 .food-thumb {
@@ -1442,6 +1464,14 @@ tbody tr:hover {
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: var(--subtle);
+}
+
+.food-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.28) 0%, transparent 45%);
+  pointer-events: none;
 }
 
 .food-thumb img {
@@ -1452,17 +1482,30 @@ tbody tr:hover {
 }
 
 .food-card:hover .food-thumb img {
-  transform: scale(1.05);
+  transform: scale(1.04);
 }
 
 .food-thumb .badge {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+.food-thumb .expiry-pill {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  margin-top: 0;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
 }
 
 .food-body {
-  padding: 18px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1471,20 +1514,36 @@ tbody tr:hover {
 
 .food-body h3 {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: 1.04rem;
   font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.food-meta-strong {
+  font-size: 0.82rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.food-meta-strong strong {
+  color: var(--text);
 }
 
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .tag {
-  font-size: 0.69rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -1492,12 +1551,18 @@ tbody tr:hover {
 
 .food-foot {
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: 14px;
   border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+}
+
+.food-foot .btn {
+  height: 38px;
+  padding: 0 18px;
+  font-size: 0.83rem;
 }
 
 /* Delivery Timeline */
