@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -107,6 +108,7 @@ class Donation(Base):
     __tablename__ = "donations"
 
     id = Column(String(20), primary_key=True)
+    parent_donation_id = Column(String(20), nullable=True, index=True)
     donor_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
     receiver_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     rider_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
@@ -131,6 +133,8 @@ class Donation(Base):
 
     pickup_temp_c = Column(Float, nullable=True)
     delivery_temp_c = Column(Float, nullable=True)
+    delivery_code = Column(String(12), nullable=True)
+    delivery_verified = Column(Boolean, default=False)
     receipt_note = Column(String(240), default="")
     distance_km = Column(Float, default=1.8)
 
@@ -225,7 +229,8 @@ def configure_engine(db_url: str | None = None) -> None:
 def migrate_db() -> None:
     """
     Safe, idempotent SQLite schema migration.
-    Adds `firebase_uid` column + unique index without deleting any existing records.
+    Adds `firebase_uid` on `users` and `delivery_code` / `delivery_verified`
+    on `donations` without deleting any existing records.
     """
     if engine is None:
         configure_engine()
@@ -238,6 +243,26 @@ def migrate_db() -> None:
         conn.exec_driver_sql(
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_firebase_uid ON users(firebase_uid)"
         )
+
+        don_cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(donations)").fetchall()]
+        if don_cols:
+            if "parent_donation_id" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN parent_donation_id VARCHAR(20)")
+            if "delivery_code" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN delivery_code VARCHAR(12)")
+            if "delivery_verified" not in don_cols:
+                conn.exec_driver_sql("ALTER TABLE donations ADD COLUMN delivery_verified BOOLEAN DEFAULT 0")
+            # Backfill any existing active/claimed/in-transit rows missing a handover code
+            active_rows = conn.exec_driver_sql(
+                "SELECT id FROM donations WHERE status IN ('CLAIMED', 'RIDER_ASSIGNED', 'PICKED_UP', 'IN_TRANSIT') "
+                "AND (delivery_code IS NULL OR delivery_code = '')"
+            ).fetchall()
+            for (don_id,) in active_rows:
+                code = f"{secrets.randbelow(900000) + 100000}"
+                conn.exec_driver_sql(
+                    "UPDATE donations SET delivery_code = ? WHERE id = ?",
+                    (code, don_id),
+                )
 
 
 def create_tables() -> None:

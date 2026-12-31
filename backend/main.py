@@ -22,9 +22,11 @@ Run locally:
 
 from __future__ import annotations
 
+import hmac
 import json
 import random
 import re
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -122,6 +124,7 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
 
     base = {
         "id": d.id,
+        "parent_donation_id": d.parent_donation_id,
         "title": d.title,
         "category": d.category,
         "quantity_kg": d.quantity_kg,
@@ -139,6 +142,7 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         "review_note": d.review_note or "",
         "pickup_temp_c": d.pickup_temp_c,
         "delivery_temp_c": d.delivery_temp_c,
+        "delivery_verified": bool(d.delivery_verified),
         "receipt_note": d.receipt_note or "",
         "distance_km": d.distance_km,
         "donor_org": donor.organization_name if donor else "Kitchen Partner",
@@ -155,13 +159,28 @@ def _serialize_donation(d: Donation, db: Session, view_as: str, assigned_to_view
         if rider:
             base["assigned_rider"] = {"name": rider.name, "vehicle_type": rider.vehicle_type}
     elif view_as == "RECEIVER":
-        # Show donor pickup address & phone ONLY after authorized claim
+        # Show donor pickup address, phone & private handover code ONLY after authorized claim
         if assigned_to_viewer:
             base["pickup_address"] = d.pickup_address
+            if d.delivery_code and d.status in ("CLAIMED", "RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"):
+                base["delivery_code"] = d.delivery_code
             if donor:
                 base["donor_contact"] = {"name": donor.name, "phone": donor.phone}
             if rider:
-                base["assigned_rider"] = {"name": rider.name, "vehicle_type": rider.vehicle_type, "phone": rider.phone}
+                rider_done_count = (
+                    db.query(Donation)
+                    .filter(Donation.rider_id == rider.id, Donation.status == "DELIVERED")
+                    .count()
+                )
+                rider_area = ", ".join([p.strip() for p in (rider.address or "Bengaluru").split(",")[-2:] if p.strip()]) or "Bengaluru"
+                base["assigned_rider"] = {
+                    "name": rider.name,
+                    "vehicle_type": rider.vehicle_type or "Delivery Partner",
+                    "phone": rider.phone or "",
+                    "availability": rider.availability or "AVAILABLE",
+                    "area": rider_area,
+                    "completed_deliveries": rider_done_count,
+                }
     elif view_as == "RIDER":
         # Show pickup/delivery addresses & contacts ONLY once assigned to this rider
         base["pickup_area"] = (d.pickup_address or "Bengaluru").split(",")[-2].strip() if "," in (d.pickup_address or "") else "Bengaluru"
@@ -350,6 +369,7 @@ class MatchRequest(BaseModel):
 class DeliveryStatusUpdate(BaseModel):
     status: Literal["PICKED_UP", "IN_TRANSIT", "DELIVERED", "CLAIMED"]
     temp_c: float | None = Field(default=None, ge=-30, le=100)
+    delivery_code: str | None = Field(default=None, max_length=12)
 
 
 class ConfirmReceiptRequest(BaseModel):
@@ -1078,19 +1098,99 @@ def receiver_available_food(user: User = Depends(require_receiver()), db: Sessio
     return {"donations": [_serialize_donation(d, db, "RECEIVER", assigned_to_viewer=False) for d in rows]}
 
 
+class ClaimDonationRequest(BaseModel):
+    requested_kg: float | None = Field(default=None, le=1000)
+
+
 @receiver_router.post("/donations/{donation_id}/claim")
-def receiver_claim_donation(donation_id: str, user: User = Depends(require_receiver()), db: Session = Depends(get_db)) -> dict:
+def receiver_claim_donation(
+    donation_id: str,
+    payload: ClaimDonationRequest | None = None,
+    user: User = Depends(require_receiver()),
+    db: Session = Depends(get_db),
+) -> dict:
     d = db.query(Donation).filter(Donation.id == donation_id).first()
     if not d:
         raise HTTPException(status_code=404, detail="Donation not found.")
     if d.status == "EXPIRED":
         raise HTTPException(status_code=409, detail="This donation has expired and cannot be claimed.")
+    if d.status != "AVAILABLE":
+        raise HTTPException(status_code=409, detail=f"Donation already '{d.status}' and cannot be claimed again.")
 
-    # Atomic conditional update prevents duplicate claims
+    avail_kg = round(float(d.quantity_kg), 2)
+    req_kg = payload.requested_kg if (payload is not None and payload.requested_kg is not None) else None
+    if req_kg is not None:
+        if req_kg <= 0:
+            raise HTTPException(status_code=400, detail="Requested quantity must be greater than 0 kg.")
+        if req_kg > avail_kg + 1e-6:
+            raise HTTPException(status_code=400, detail=f"Only {avail_kg} kg is currently available to claim.")
+
+    handover_code = f"{secrets.randbelow(900000) + 100000}"
+
+    # Partial claim: atomically decrement parent listing & create independent child batch
+    if req_kg is not None and req_kg < avail_kg - 1e-6:
+        claim_kg = round(float(req_kg), 2)
+        remaining_kg = round(avail_kg - claim_kg, 2)
+        total_portions = int(d.portions)
+        if total_portions > 1:
+            claim_portions = max(1, min(total_portions - 1, round(total_portions * (claim_kg / avail_kg))))
+        else:
+            claim_portions = 1
+        remaining_portions = max(0, total_portions - claim_portions)
+
+        stmt = (
+            update(Donation)
+            .where(Donation.id == donation_id, Donation.status == "AVAILABLE", Donation.quantity_kg >= claim_kg)
+            .values(quantity_kg=remaining_kg, portions=remaining_portions, updated_at=_utcnow())
+        )
+        res = db.execute(stmt)
+        if res.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Available quantity changed. Please refresh and try again.")
+
+        child = Donation(
+            id=_new_don_id(db),
+            parent_donation_id=d.id,
+            donor_id=d.donor_id,
+            receiver_id=user.id,
+            title=d.title,
+            category=d.category,
+            quantity_kg=claim_kg,
+            portions=claim_portions,
+            storage_required=d.storage_required,
+            temp_c=d.temp_c,
+            pickup_address=d.pickup_address,
+            pickup_window=d.pickup_window,
+            expires_in_minutes=d.expires_in_minutes,
+            urgency=d.urgency,
+            dietary_tags=d.dietary_tags,
+            status="CLAIMED",
+            golden_hour=d.golden_hour,
+            distance_km=d.distance_km,
+            delivery_code=handover_code,
+            delivery_verified=False,
+            created_at=_utcnow(),
+            updated_at=_utcnow(),
+        )
+        db.add(child)
+        user.capacity_used_kg = min(float(user.capacity_kg or 500), float(user.capacity_used_kg or 0) + claim_kg)
+        _notify(db, user.id, "RECEIVER", f"Partial claim successful: {child.id}", f"Reserved {claim_kg} kg ({claim_portions} plates) of {d.title}. Handover code: {handover_code}.", "/receiver/claims")
+        _notify(db, d.donor_id, "DONOR", f"Partial claim on {d.id}", f"{user.organization_name} claimed {claim_kg} kg ({remaining_kg} kg still available).", "/donor/donations")
+        for rider in db.query(User).filter(User.role == "RIDER", User.status == "ACTIVE").all():
+            _notify(db, rider.id, "RIDER", "New delivery task available", f"{child.id}: {claim_kg} kg ready for pickup.", "/rider/tasks")
+        _log_activity(db, user.id, "RECEIVER", f"{user.organization_name} claimed {claim_kg} kg from {d.id}", f"Split batch {child.id} · {remaining_kg} kg left")
+        db.commit()
+        db.refresh(child)
+
+        data = _serialize_donation(child, db, "RECEIVER", assigned_to_viewer=True)
+        data["remaining_available_kg"] = remaining_kg
+        return data
+
+    # Full claim: atomic conditional update prevents duplicate claims
     stmt = (
         update(Donation)
         .where(Donation.id == donation_id, Donation.status == "AVAILABLE")
-        .values(status="CLAIMED", receiver_id=user.id, updated_at=_utcnow())
+        .values(status="CLAIMED", receiver_id=user.id, delivery_code=handover_code, delivery_verified=False, updated_at=_utcnow())
     )
     res = db.execute(stmt)
     if res.rowcount != 1:
@@ -1098,7 +1198,7 @@ def receiver_claim_donation(donation_id: str, user: User = Depends(require_recei
         raise HTTPException(status_code=409, detail=f"Donation already '{d.status}' and cannot be claimed again.")
 
     user.capacity_used_kg = min(float(user.capacity_kg or 500), float(user.capacity_used_kg or 0) + float(d.quantity_kg))
-    _notify(db, user.id, "RECEIVER", f"Claim successful: {d.id}", f"Reserved {d.title} ({d.portions} plates).", "/receiver/claims")
+    _notify(db, user.id, "RECEIVER", f"Claim successful: {d.id}", f"Reserved {d.title} ({d.portions} plates). Handover code: {handover_code}. Share only upon safe arrival.", "/receiver/claims")
     _notify(db, d.donor_id, "DONOR", f"Donation claimed: {d.id}", f"{user.organization_name} claimed your {d.title}.", "/donor/donations")
     for rider in db.query(User).filter(User.role == "RIDER", User.status == "ACTIVE").all():
         _notify(db, rider.id, "RIDER", "New delivery task available", f"{d.id}: {d.quantity_kg} kg ready for pickup.", "/rider/tasks")
@@ -1106,7 +1206,9 @@ def receiver_claim_donation(donation_id: str, user: User = Depends(require_recei
     db.commit()
 
     refreshed = db.query(Donation).filter(Donation.id == donation_id).first()
-    return _serialize_donation(refreshed, db, "RECEIVER", assigned_to_viewer=True)
+    data = _serialize_donation(refreshed, db, "RECEIVER", assigned_to_viewer=True)
+    data["remaining_available_kg"] = 0.0
+    return data
 
 
 @receiver_router.post("/donations/{donation_id}/release")
@@ -1114,16 +1216,38 @@ def receiver_release_claim(donation_id: str, user: User = Depends(require_receiv
     d = db.query(Donation).filter(Donation.id == donation_id, Donation.receiver_id == user.id).first()
     if not d:
         raise HTTPException(status_code=404, detail="Claim not found.")
+    if d.status != "CLAIMED":
+        raise HTTPException(status_code=409, detail="Only unclaimed-by-rider CLAIMED donations can be released.")
+
+    released_kg = float(d.quantity_kg)
+    released_portions = int(d.portions)
+
+    # If this was a partial split and parent is still AVAILABLE, merge quantity back into parent
+    if d.parent_donation_id:
+        parent = db.query(Donation).filter(Donation.id == d.parent_donation_id, Donation.status == "AVAILABLE").first()
+        if parent:
+            parent.quantity_kg = round(float(parent.quantity_kg) + released_kg, 2)
+            parent.portions = int(parent.portions) + released_portions
+            parent.updated_at = _utcnow()
+            d.status = "CANCELLED"
+            d.delivery_code = None
+            d.delivery_verified = False
+            d.updated_at = _utcnow()
+            user.capacity_used_kg = max(0.0, float(user.capacity_used_kg or 0) - released_kg)
+            db.commit()
+            db.refresh(parent)
+            return _serialize_donation(parent, db, "RECEIVER", assigned_to_viewer=False)
+
     stmt = (
         update(Donation)
         .where(Donation.id == donation_id, Donation.receiver_id == user.id, Donation.status == "CLAIMED")
-        .values(status="AVAILABLE", receiver_id=None, updated_at=_utcnow())
+        .values(status="AVAILABLE", receiver_id=None, delivery_code=None, delivery_verified=False, updated_at=_utcnow())
     )
     res = db.execute(stmt)
     if res.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=409, detail="Only unclaimed-by-rider CLAIMED donations can be released.")
-    user.capacity_used_kg = max(0.0, float(user.capacity_used_kg or 0) - float(d.quantity_kg))
+    user.capacity_used_kg = max(0.0, float(user.capacity_used_kg or 0) - released_kg)
     db.commit()
     refreshed = db.query(Donation).filter(Donation.id == donation_id).first()
     return _serialize_donation(refreshed, db, "RECEIVER", assigned_to_viewer=False)
@@ -1230,8 +1354,88 @@ def rider_dashboard(user: User = Depends(require_rider()), db: Session = Depends
 
 @rider_router.get("/tasks")
 def rider_list_tasks(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
-    rows = db.query(Donation).filter(Donation.status == "CLAIMED", Donation.rider_id.is_(None)).order_by(Donation.updated_at.desc()).all()
-    return {"tasks": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=False) for d in rows]}
+    claimed_rows = db.query(Donation).filter(Donation.status == "CLAIMED", Donation.rider_id.is_(None)).order_by(Donation.updated_at.desc()).all()
+    available_rows = db.query(Donation).filter(Donation.status == "AVAILABLE").order_by(Donation.created_at.desc()).all()
+    awaiting_preview = []
+    for d in available_rows:
+        donor = db.query(User).filter(User.id == d.donor_id).first()
+        pickup_area = (d.pickup_address or "Bengaluru").split(",")[-2].strip() if "," in (d.pickup_address or "") else "Bengaluru"
+        # Safe non-private summary ONLY — no street address or phone number before assignment
+        awaiting_preview.append({
+            "id": d.id,
+            "title": d.title,
+            "category": d.category,
+            "quantity_kg": d.quantity_kg,
+            "portions": d.portions,
+            "storage_required": d.storage_required,
+            "temp_c": d.temp_c,
+            "pickup_window": d.pickup_window,
+            "pickup_area": pickup_area,
+            "dietary_tags": json.loads(d.dietary_tags or "[]"),
+            "donor_org": donor.organization_name if donor else "Kitchen Partner",
+            "status": d.status,
+        })
+    return {
+        "tasks": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=False) for d in claimed_rows],
+        "awaiting_claim": awaiting_preview,
+    }
+
+
+class BatchAcceptTasksRequest(BaseModel):
+    donation_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+@rider_router.post("/tasks/accept-batch")
+def rider_accept_batch_tasks(
+    payload: BatchAcceptTasksRequest,
+    user: User = Depends(require_rider()),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Allow one rider to atomically accept multiple CLAIMED delivery orders in a single batch."""
+    seen: set[str] = set()
+    accepted_ids: list[str] = []
+    accepted_items: list[dict] = []
+    skipped: list[dict] = []
+
+    for raw_id in payload.donation_ids:
+        donation_id = raw_id.strip()
+        if not donation_id or donation_id in seen:
+            continue
+        seen.add(donation_id)
+
+        d = db.query(Donation).filter(Donation.id == donation_id).first()
+        if not d:
+            skipped.append({"id": donation_id, "reason": "Not found"})
+            continue
+
+        stmt = (
+            update(Donation)
+            .where(Donation.id == donation_id, Donation.status == "CLAIMED", Donation.rider_id.is_(None))
+            .values(status="RIDER_ASSIGNED", rider_id=user.id, updated_at=_utcnow())
+        )
+        res = db.execute(stmt)
+        if res.rowcount != 1:
+            skipped.append({"id": donation_id, "reason": "Already assigned or unavailable"})
+            continue
+
+        _notify(db, user.id, "RIDER", f"Task assigned: {d.id}", f"Pick up {d.quantity_kg} kg at {d.pickup_window}.", "/rider/active-delivery")
+        _notify(db, d.donor_id, "DONOR", f"Rider assigned for {d.id}", f"{user.name} ({user.vehicle_type}) is assigned.", "/donor/donations")
+        if d.receiver_id:
+            _notify(db, d.receiver_id, "RECEIVER", f"Rider assigned for {d.id}", f"{user.name} will deliver your claimed food.", "/receiver/claims")
+        _log_activity(db, user.id, "RIDER", f"{user.name} batch-accepted {d.id}", f"{d.quantity_kg} kg delivery")
+        accepted_ids.append(donation_id)
+
+    db.commit()
+    for did in accepted_ids:
+        refreshed = db.query(Donation).filter(Donation.id == did).first()
+        if refreshed:
+            accepted_items.append(_serialize_donation(refreshed, db, "RIDER", assigned_to_viewer=True))
+
+    return {
+        "accepted_ids": accepted_ids,
+        "accepted": accepted_items,
+        "skipped": skipped,
+    }
 
 
 @rider_router.post("/tasks/{donation_id}/accept")
@@ -1265,7 +1469,17 @@ def rider_accept_task(donation_id: str, user: User = Depends(require_rider()), d
 @rider_router.get("/active-delivery")
 def rider_active_delivery(user: User = Depends(require_rider()), db: Session = Depends(get_db)) -> dict:
     rows = db.query(Donation).filter(Donation.rider_id == user.id, Donation.status.in_(("RIDER_ASSIGNED", "PICKED_UP", "IN_TRANSIT"))).order_by(Donation.updated_at.desc()).all()
-    return {"deliveries": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=True) for d in rows]}
+    return {
+        "deliveries": [_serialize_donation(d, db, "RIDER", assigned_to_viewer=True) for d in rows],
+        "summary": {
+            "order_count": len(rows),
+            "total_kg": round(sum(float(d.quantity_kg) for d in rows), 1),
+            "total_portions": sum(int(d.portions) for d in rows),
+            "assigned_count": sum(1 for d in rows if d.status == "RIDER_ASSIGNED"),
+            "picked_up_count": sum(1 for d in rows if d.status == "PICKED_UP"),
+            "in_transit_count": sum(1 for d in rows if d.status == "IN_TRANSIT"),
+        },
+    }
 
 
 @rider_router.get("/history")
@@ -1288,6 +1502,22 @@ def rider_update_delivery_status(donation_id: str, payload: DeliveryStatusUpdate
     if payload.status not in allowed_transitions.get(d.status, set()):
         raise HTTPException(status_code=409, detail=f"Invalid transition: '{d.status}' -> '{payload.status}'.")
 
+    # Verify receiver's 6-digit handover code before marking DELIVERED
+    if payload.status == "DELIVERED" and d.delivery_code:
+        entered = re.sub(r"\D", "", payload.delivery_code or "")
+        if not entered:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Enter the 6-digit delivery code from the receiver to confirm safe handover.",
+            )
+        if not hmac.compare_digest(entered, str(d.delivery_code)):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Incorrect delivery code. Please ask the receiver for their 6-digit handover code.",
+            )
+        d.delivery_verified = True
+        d.delivery_code = None
+
     d.status = payload.status
     d.updated_at = _utcnow()
     if payload.status == "CLAIMED":
@@ -1301,11 +1531,12 @@ def rider_update_delivery_status(donation_id: str, payload: DeliveryStatusUpdate
     elif payload.status == "DELIVERED":
         if payload.temp_c is not None:
             d.delivery_temp_c = payload.temp_c
-        _notify(db, d.donor_id, "DONOR", f"Food delivered: {d.id}", "Your donation has reached the receiver organization.", "/donor/donations")
+        v_note = " (handover code verified)" if d.delivery_verified else ""
+        _notify(db, d.donor_id, "DONOR", f"Food delivered: {d.id}", f"Your donation has reached the receiver organization{v_note}.", "/donor/donations")
         if d.receiver_id:
-            _notify(db, d.receiver_id, "RECEIVER", f"Delivery completed: {d.id}", "Please confirm receipt in your Claims tab.", "/receiver/claims")
+            _notify(db, d.receiver_id, "RECEIVER", f"Delivery completed: {d.id}", f"Safe handover confirmed{v_note}. You may log receipt notes in Claims.", "/receiver/claims")
         for admin in db.query(User).filter(User.role == "ADMIN").all():
-            _notify(db, admin.id, "ADMIN", f"Delivery completed: {d.id}", f"{user.name} delivered {d.quantity_kg} kg.", "/admin/deliveries")
+            _notify(db, admin.id, "ADMIN", f"Delivery completed: {d.id}", f"{user.name} delivered {d.quantity_kg} kg{v_note}.", "/admin/deliveries")
 
     _log_activity(db, user.id, "RIDER", f"{user.name} marked {d.id} as {d.status}", f"{d.quantity_kg} kg")
     db.commit()

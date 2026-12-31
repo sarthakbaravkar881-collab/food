@@ -272,16 +272,120 @@
     });
   }
 
-  function donTable(rows, showCancel = false) {
+  function foodDetailsBlock(x) {
+    const tags = Array.isArray(x.dietary_tags) ? x.dietary_tags : [];
+    const img = CAT_IMG[x.category] || '/assets/bowl-feature.jpg';
+    const tempText = x.temp_c !== undefined && x.temp_c !== null ? ` · ${x.temp_c}°C` : '';
+    return `
+      <div class="delivery-food-strip">
+        <img class="delivery-thumb" src="${img}" alt="${esc(x.title)}" loading="lazy" />
+        <div class="delivery-food-info">
+          <strong>${esc(x.title)}</strong>
+          <div class="delivery-meta-row">
+            <span>${esc(x.category || 'Prepared Food')}</span>
+            <span><strong>${x.quantity_kg} kg</strong> (${x.portions} plates)</span>
+            <span>${esc(x.storage_required || 'Ambient')}${tempText}</span>
+            <span>Pickup: ${esc(x.pickup_window || 'TBD')}</span>
+          </div>
+          ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function handoverBadge(code) {
+    const clean = String(code || '');
+    if (!clean) return '';
+    const spaced = clean.length === 6 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean;
+    return `
+      <div class="handover-box">
+        <div>
+          <div class="handover-box-label">Handover Code</div>
+          <div class="handover-code">${esc(spaced)}</div>
+        </div>
+        <button type="button" class="handover-copy-btn" data-copy-code="${esc(clean)}">Copy</button>
+      </div>
+    `;
+  }
+
+  function wireCopyCodeButtons() {
+    document.querySelectorAll('[data-copy-code]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const code = btn.dataset.copyCode;
+        try {
+          await navigator.clipboard.writeText(code);
+          toast(`Copied handover code ${code}`);
+        } catch {
+          toast(`Handover code: ${code}`);
+        }
+      });
+    });
+  }
+
+  /* Keyless Google Maps URL builders (zero API key required) */
+  function gmapPlaceEmbed(query) {
+    return `https://maps.google.com/maps?q=${encodeURIComponent(query || 'Bengaluru')}&t=&z=13&ie=UTF8&iwloc=&output=embed`;
+  }
+  function gmapRouteEmbed(origin, dest) {
+    if (!origin || !dest) return gmapPlaceEmbed(origin || dest || 'Bengaluru');
+    return `https://maps.google.com/maps?saddr=${encodeURIComponent(origin)}&daddr=${encodeURIComponent(dest)}&output=embed`;
+  }
+  function gmapDirUrl(origin, dest) {
+    if (!origin || !dest) {
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(origin || dest || 'Bengaluru')}`;
+    }
+    return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}&travelmode=driving`;
+  }
+  function gmapMultiStopUrl(deliveries) {
+    const stops = [];
+    deliveries.forEach((d) => {
+      if (d.pickup_address && !stops.includes(d.pickup_address)) stops.push(d.pickup_address);
+    });
+    deliveries.forEach((d) => {
+      if (d.dropoff_address && !stops.includes(d.dropoff_address)) stops.push(d.dropoff_address);
+    });
+    if (stops.length < 2) return gmapDirUrl(stops[0] || 'Bengaluru', '');
+    const origin = stops[0];
+    const dest = stops[stops.length - 1];
+    const middle = stops.slice(1, -1).slice(0, 8);
+    let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}&travelmode=driving`;
+    if (middle.length) url += `&waypoints=${encodeURIComponent(middle.join('|'))}`;
+    return url;
+  }
+
+  function riderInfoCard(rider) {
+    if (!rider) return `<span class="sub">Awaiting rider assignment</span>`;
+    const initials = String(rider.name || 'R').split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase();
+    const availColor = rider.availability === 'AVAILABLE' ? '#1b5e20' : '#9a3412';
+    const done = Number(rider.completed_deliveries || 0);
+    return `
+      <div class="rider-info-card">
+        <span class="rider-avatar">${esc(initials)}</span>
+        <div class="rider-info-body">
+          <strong>${esc(rider.name)}</strong>
+          ${rider.phone ? `<a class="rider-info-phone" href="tel:${esc(rider.phone)}">${esc(rider.phone)}</a>` : `<span class="rider-meta-line">Phone not listed</span>`}
+          <span class="rider-meta-line">${esc(rider.vehicle_type || 'Delivery Partner')} · ${esc(rider.area || 'Bengaluru')}</span>
+          <span class="rider-meta-line"><span style="color:${availColor};font-weight:700">${esc(rider.availability || 'AVAILABLE')}</span> · ${done} ${done === 1 ? 'delivery' : 'deliveries'} done</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function donTable(rows, showCancel = false, showFoodMeta = false) {
     if (!rows.length) return emptyBox('No donations yet', 'Eligible records will appear here automatically.');
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Donation</th><th>Quantity</th><th>Status</th><th>Parties</th>${showCancel ? '<th>Action</th>' : ''}</tr></thead>
+      <thead><tr><th>Donation / Food</th><th>Quantity &amp; Storage</th><th>Status</th><th>Parties / Rider</th>${showCancel ? '<th>Action</th>' : ''}</tr></thead>
       <tbody>${rows.map((d) => `
         <tr data-searchable>
-          <td><strong>${esc(d.title)}</strong><span class="sub">${esc(d.id)} · ${esc(d.pickup_window)}</span></td>
-          <td><strong>${d.quantity_kg} kg</strong><span class="sub">${d.portions} plates</span></td>
-          <td>${badge(d.status)}</td>
-          <td>${esc(d.receiver_org || 'Unclaimed')}<span class="sub">${esc(d.rider_name || 'No rider assigned')}</span></td>
+          <td>
+            <div class="delivery-cell-flex">
+              ${showFoodMeta ? `<img class="delivery-cell-thumb" src="${CAT_IMG[d.category] || '/assets/bowl-feature.jpg'}" alt="${esc(d.title)}" loading="lazy" />` : ''}
+              <div><strong>${esc(d.title)}</strong><span class="sub">${esc(d.id)}${d.parent_donation_id ? ` (from ${esc(d.parent_donation_id)})` : ''} · ${esc(d.category || 'Food')} · ${esc(d.pickup_window)}</span>${d.delivery_code ? handoverBadge(d.delivery_code) : ''}</div>
+            </div>
+          </td>
+          <td><strong>${d.quantity_kg} kg (${d.portions} plates)</strong><span class="sub">${esc(d.storage_required || 'Ambient')}</span></td>
+          <td>${badge(d.status)}${d.delivery_verified ? `<span class="badge-verified">✓ Code Verified</span>` : ''}</td>
+          <td>${d.assigned_rider ? riderInfoCard(d.assigned_rider) : `${esc(d.donor_org || 'Donor')} → ${esc(d.receiver_org || 'Unclaimed')}<span class="sub">${esc(d.rider_name || 'No rider assigned')}</span>`}</td>
           ${showCancel ? `<td>${['PENDING','REVIEW_REQUIRED','AVAILABLE','CLAIMED'].includes(d.status) ? `<button type="button" class="btn btn-danger btn-sm" data-cancel="${d.id}">Cancel</button>` : '<span class="sub">—</span>'}</td>` : ''}
         </tr>`).join('')}</tbody>
     </table></div>`;
@@ -436,16 +540,18 @@
           ${kpiCard('Food Received', `${k.received_kg} kg`, `${k.capacity_remaining_kg} kg capacity free`, ICON.box)}
         </div>
         <div class="panel">
-          <div class="panel-head"><div><h3>Your Recent Claims</h3></div><a href="/receiver/claims" class="btn btn-outline btn-sm">Manage claims</a></div>
+          <div class="panel-head"><div><h3>Your Recent Claims</h3><p>Share your 6-digit handover code only when food arrives safely.</p></div><a href="/receiver/claims" class="btn btn-outline btn-sm">Manage claims</a></div>
           ${donTable(d.recent_claims)}
         </div>
       `, k.unread_notifications > 0, 'Search claims…');
+      wireCopyCodeButtons();
       return;
     }
 
     if (path === '/receiver/available-food') {
       const d = await api('/api/receiver/available-food');
       renderShell(user, 'Available Food', d.donations.length ? `
+        <div class="notice"><strong>Flexible Claiming:</strong> Need only part of a batch (e.g., 50 kg out of 100 kg)? Enter the quantity you need below — the rest stays open for other NGOs.</div>
         <div class="card-grid">
           ${d.donations.map((x) => `
             <article class="food-card" data-searchable>
@@ -455,18 +561,61 @@
               </div>
               <div class="food-body">
                 <h3>${esc(x.title)}</h3>
-                <span class="sub">${esc(x.donor_org)} · ${x.quantity_kg} kg (${x.portions} plates)</span>
+                <span class="sub">${esc(x.donor_org)} · <strong>${x.quantity_kg} kg</strong> (${x.portions} plates available)</span>
                 <div class="tags">${x.dietary_tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+                <div class="partial-claim-bar">
+                  <div class="partial-claim-row">
+                    <label for="qty-${x.id}">Need:</label>
+                    <input type="number" class="partial-qty-input" id="qty-${x.id}" data-claim-qty="${x.id}" data-max-kg="${x.quantity_kg}" data-max-plates="${x.portions}" min="0.5" max="${x.quantity_kg}" step="0.5" value="${x.quantity_kg}" />
+                    <span>/ ${x.quantity_kg} kg</span>
+                    <span class="partial-est" id="est-${x.id}">≈ ${x.portions} plates</span>
+                  </div>
+                </div>
                 <div class="food-foot">
                   <span class="sub">${esc(x.pickup_window)}</span>
-                  <button type="button" class="btn btn-accent btn-sm" data-claim="${x.id}">Claim</button>
+                  <button type="button" class="btn btn-accent btn-sm" data-claim="${x.id}">Claim ${x.quantity_kg} kg</button>
                 </div>
               </div>
             </article>`).join('')}
         </div>
       ` : emptyBox('No available donations right now', 'Check back soon — donors are notified when you need capacity.', '', ICON.heart), false, 'Search available food…');
+      document.querySelectorAll('[data-claim-qty]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const id = inp.dataset.claimQty;
+          const maxKg = Number(inp.dataset.maxKg || 1);
+          const maxPlates = Number(inp.dataset.maxPlates || 1);
+          const val = Number(inp.value);
+          const btn = document.querySelector(`[data-claim="${id}"]`);
+          const est = document.getElementById(`est-${id}`);
+          if (val > 0 && val <= maxKg) {
+            const plates = val >= maxKg ? maxPlates : Math.max(1, Math.round(maxPlates * (val / maxKg)));
+            if (est) est.textContent = `≈ ${plates} plates`;
+            if (btn) btn.textContent = `Claim ${val} kg`;
+          } else {
+            if (est) est.textContent = `Max ${maxKg} kg`;
+            if (btn) btn.textContent = 'Invalid qty';
+          }
+        });
+      });
       document.querySelectorAll('[data-claim]').forEach((b) => b.addEventListener('click', async () => {
-        try { await api(`/api/receiver/donations/${b.dataset.claim}/claim`, { method: 'POST' }); toast('Claimed! Riders notified.'); renderRoute(user); } catch (e) { toast(e.message, true); }
+        const id = b.dataset.claim;
+        const inp = document.querySelector(`[data-claim-qty="${id}"]`);
+        const reqKg = inp ? Number(inp.value) : null;
+        const maxKg = inp ? Number(inp.dataset.maxKg) : null;
+        if (inp && (!Number.isFinite(reqKg) || reqKg <= 0 || reqKg > maxKg)) {
+          toast(`Enter a valid quantity between 0.5 and ${maxKg} kg.`, true);
+          inp.focus();
+          return;
+        }
+        try {
+          const res = await api(`/api/receiver/donations/${id}/claim`, {
+            method: 'POST',
+            body: JSON.stringify(reqKg !== null ? { requested_kg: reqKg } : {}),
+          });
+          const remMsg = res.remaining_available_kg > 0 ? ` (${res.remaining_available_kg} kg still available for others)` : '';
+          toast(`Claimed ${res.quantity_kg} kg! Code: ${res.delivery_code}${remMsg}`);
+          renderRoute(user);
+        } catch (e) { toast(e.message, true); }
       }));
       return;
     }
@@ -474,14 +623,16 @@
     if (path === '/receiver/claims') {
       const d = await api('/api/receiver/claims');
       renderShell(user, 'My Claims', `
+        <div class="notice"><strong>Safe Handover Code:</strong> Share the 6-digit code with the rider <strong>only after</strong> you receive your food safely. The rider must enter it to complete delivery.</div>
         <div class="panel">
-          <div class="panel-head"><div><h3>Organization Claims</h3><p>Confirm receipt once delivery arrives.</p></div></div>
-          ${d.claims.length ? `<div class="table-wrap"><table><thead><tr><th>Donation</th><th>Status</th><th>Pickup &amp; Rider</th><th>Action</th></tr></thead><tbody>
+          <div class="panel-head"><div><h3>Organization Claims</h3><p>Track delivery codes, full assigned rider details, pickup address, and receipt confirmation.</p></div></div>
+          ${d.claims.length ? `<div class="table-wrap"><table><thead><tr><th>Donation</th><th>Status</th><th>Handover Code</th><th>Assigned Rider &amp; Pickup</th><th>Action</th></tr></thead><tbody>
             ${d.claims.map((x) => `
               <tr data-searchable>
-                <td><strong>${esc(x.title)}</strong><span class="sub">${esc(x.id)} · ${x.quantity_kg} kg</span></td>
-                <td>${badge(x.status)}</td>
-                <td>${esc(x.pickup_address || '')}<span class="sub">${esc(x.rider_name || 'Awaiting rider')}</span></td>
+                <td><strong>${esc(x.title)}</strong><span class="sub">${esc(x.id)}${x.parent_donation_id ? ` (split from ${esc(x.parent_donation_id)})` : ''} · <strong>${x.quantity_kg} kg</strong> (${x.portions} plates)</span><span class="sub">Pickup: ${esc(x.pickup_address || '')}</span>${x.pickup_address ? `<a class="map-link-inline" href="${gmapDirUrl('', x.pickup_address)}" target="_blank" rel="noopener">Open pickup on Google Maps ↗</a>` : ''}</td>
+                <td>${badge(x.status)}${x.delivery_verified ? `<span class="badge-verified">✓ Code Verified</span>` : ''}</td>
+                <td>${x.delivery_code ? handoverBadge(x.delivery_code) : (x.delivery_verified ? `<span class="sub">Used &amp; verified</span>` : `<span class="sub">—</span>`)}</td>
+                <td>${riderInfoCard(x.assigned_rider)}</td>
                 <td>
                   ${x.status === 'CLAIMED' ? `<button type="button" class="btn btn-danger btn-sm" data-rel="${x.id}">Release</button>` : ''}
                   ${x.status === 'DELIVERED' && !x.receipt_note ? `<button type="button" class="btn btn-accent btn-sm" data-cfm="${x.id}">Confirm receipt</button>` : ''}
@@ -491,6 +642,7 @@
           </tbody></table></div>` : emptyBox('No claims yet', 'Browse Available Food to claim surplus batches for your organization.', `<a href="/receiver/available-food" class="btn btn-accent btn-sm">Find Available Food</a>`)}
         </div>
       `, false, 'Search claims…');
+      wireCopyCodeButtons();
       document.querySelectorAll('[data-rel]').forEach((b) => b.addEventListener('click', async () => {
         try { await api(`/api/receiver/donations/${b.dataset.rel}/release`, { method: 'POST' }); toast('Claim released.'); renderRoute(user); } catch (e) { toast(e.message, true); }
       }));
@@ -513,22 +665,29 @@
           <a href="/rider/tasks" class="btn btn-accent">${ICON.bike}<span>View Pickup Tasks</span></a>
         </div>
         <div class="kpi-grid">
-          ${kpiCard('Available Tasks', k.open_tasks, 'Waiting for rider', ICON.bike)}
+          ${kpiCard('Available Tasks', k.open_tasks, 'Claimed & ready for pickup', ICON.bike)}
           ${kpiCard('Active Delivery', k.active_deliveries, 'In progress', ICON.clock)}
           ${kpiCard('Completed Deliveries', k.completed_deliveries, 'Verified drops', ICON.check)}
           ${kpiCard('Food Delivered', `${k.kg_delivered} kg`, 'Total carried', ICON.box)}
         </div>
         <div class="panel">
-          <div class="panel-head"><div><h3>Active Delivery Timeline</h3></div><a href="/rider/active-delivery" class="btn btn-outline btn-sm">Open tracker</a></div>
+          <div class="panel-head"><div><h3>Active Delivery — Food &amp; Timeline</h3></div><a href="/rider/active-delivery" class="btn btn-outline btn-sm">Open tracker</a></div>
           ${d.active.length ? d.active.map((x) => {
             const step = x.status === 'RIDER_ASSIGNED' ? 1 : x.status === 'PICKED_UP' ? 2 : 3;
-            return `<div style="margin-bottom:12px"><strong>${esc(x.id)} · ${esc(x.title)}</strong><div class="timeline">
-              <div class="t-step is-done"><strong>1. Assigned</strong>Accepted</div>
-              <div class="t-step ${step >= 2 ? 'is-done' : ''}"><strong>2. Picked Up</strong>Kitchen handoff</div>
-              <div class="t-step ${step >= 3 ? 'is-done' : ''}"><strong>3. In Transit</strong>En route</div>
-              <div class="t-step"><strong>4. Delivered</strong>Drop-off</div>
-            </div></div>`;
-          }).join('') : emptyBox('No active delivery', 'Accept a pickup task to start live step-by-step tracking.', `<a href="/rider/tasks" class="btn btn-accent btn-sm">View Pickup Tasks</a>`, ICON.bike)}
+            return `<div style="margin-bottom:18px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px">
+                <strong>${esc(x.id)} · ${esc(x.donor_contact?.org || x.donor_org || 'Donor')} → ${esc(x.receiver_contact?.org || x.receiver_org || 'Receiver')}</strong>
+                ${badge(x.status)}
+              </div>
+              ${foodDetailsBlock(x)}
+              <div class="timeline">
+                <div class="t-step is-done"><strong>1. Assigned</strong>Accepted</div>
+                <div class="t-step ${step >= 2 ? 'is-done' : ''}"><strong>2. Picked Up</strong>Kitchen handoff</div>
+                <div class="t-step ${step >= 3 ? 'is-done' : ''}"><strong>3. In Transit</strong>En route</div>
+                <div class="t-step"><strong>4. Delivered</strong>Drop-off</div>
+              </div>
+            </div>`;
+          }).join('') : emptyBox('No active delivery', 'Accept a pickup task to see the food batch and live step-by-step tracking.', `<a href="/rider/tasks" class="btn btn-accent btn-sm">View Pickup Tasks</a>`, ICON.bike)}
         </div>
       `, k.unread_notifications > 0);
       return;
@@ -536,35 +695,313 @@
 
     if (path === '/rider/tasks') {
       const d = await api('/api/rider/tasks');
-      renderShell(user, 'Pickup Tasks', d.tasks.length ? `
-        <div class="card-grid">
-          ${d.tasks.map((t) => `
-            <article class="food-card" data-searchable>
+      const ready = d.tasks || [];
+      const awaiting = d.awaiting_claim || [];
+      const selected = new Set();
+      const allById = new Map();
+      ready.forEach((t) => allById.set(t.id, { ...t, _ready: true }));
+      awaiting.forEach((a) => allById.set(a.id, { ...a, _ready: false }));
+
+      const readyHtml = ready.length
+        ? `<div class="card-grid">${ready.map((t) => `
+            <article class="food-card is-clickable" data-searchable data-open-task="${t.id}" data-card-id="${t.id}" role="button" tabindex="0">
+              <div class="food-thumb">
+                <img src="${CAT_IMG[t.category] || '/assets/bowl-feature.jpg'}" alt="${esc(t.title)}" loading="lazy" />
+                ${badge(t.status)}
+                <label class="task-select-pill" title="Select for batch pickup">
+                  <input type="checkbox" data-sel-task="${t.id}" />
+                  <span>Select</span>
+                </label>
+              </div>
               <div class="food-body">
                 <h3>${esc(t.title)}</h3>
+                <span class="sub"><strong>${esc(t.id)}</strong> · ${esc(t.category || 'Prepared Food')}</span>
+                <span class="sub"><strong>${t.quantity_kg} kg (${t.portions} plates)</strong> · ${esc(t.storage_required || 'Ambient')}</span>
                 <span class="sub">${esc(t.pickup_area)} → ${esc(t.dropoff_area)} · ${t.distance_km} km</span>
-                <span class="sub">${t.quantity_kg} kg (${t.portions} plates) · ${esc(t.pickup_window)}</span>
+                ${(t.dietary_tags || []).length ? `<div class="tags">${t.dietary_tags.map((tg) => `<span class="tag">${esc(tg)}</span>`).join('')}</div>` : ''}
                 <div class="food-foot">
-                  ${badge(t.status)}
-                  <button type="button" class="btn btn-accent btn-sm" data-acc="${t.id}">Accept Task</button>
+                  <span class="sub">${esc(t.pickup_window)}</span>
+                  <button type="button" class="btn btn-accent btn-sm" data-acc="${t.id}">Accept Order</button>
                 </div>
               </div>
-            </article>`).join('')}
+            </article>`).join('')}</div>`
+        : emptyBox('No claimed pickups ready right now', 'Once an NGO claims one of the donations below, Accept Order unlocks here automatically.', '', ICON.bike);
+
+      const awaitingHtml = awaiting.length
+        ? `
+          <div class="section-label-row">
+            <h3>Food Donations Awaiting NGO Claim (${awaiting.length})</h3>
+            <span class="sub">Click any card to inspect status, food details &amp; map area</span>
+          </div>
+          <div class="card-grid">
+            ${awaiting.map((a) => `
+              <article class="food-card is-clickable" data-searchable data-open-task="${a.id}" role="button" tabindex="0">
+                <div class="food-thumb">
+                  <img src="${CAT_IMG[a.category] || '/assets/bowl-feature.jpg'}" alt="${esc(a.title)}" loading="lazy" />
+                  <span class="badge b-AWAITING">Awaiting NGO</span>
+                </div>
+                <div class="food-body">
+                  <h3>${esc(a.title)}</h3>
+                  <span class="sub"><strong>${esc(a.id)}</strong> · ${esc(a.donor_org || 'Kitchen Partner')} · ${esc(a.category || 'Food')}</span>
+                  <span class="sub"><strong>${a.quantity_kg} kg (${a.portions} plates)</strong> · ${esc(a.storage_required || 'Ambient')}</span>
+                  <span class="sub">Area: ${esc(a.pickup_area)} · Window: ${esc(a.pickup_window)}</span>
+                  ${(a.dietary_tags || []).length ? `<div class="tags">${a.dietary_tags.map((tg) => `<span class="tag">${esc(tg)}</span>`).join('')}</div>` : ''}
+                  <div class="food-foot">
+                    <span class="sub">Needs NGO claim first</span>
+                    <button type="button" class="btn btn-outline btn-sm" data-open-task="${a.id}">View Details</button>
+                  </div>
+                </div>
+              </article>`).join('')}
+          </div>
+        `
+        : '';
+
+      renderShell(user, 'Pickup Tasks', `
+        <div class="section-label-row" style="margin-top:0">
+          <h3>Ready for Pickup (${ready.length})</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${ready.length > 1 ? `<button type="button" class="btn btn-outline btn-sm" id="select-all-tasks">Select All</button>` : ''}
+            <button type="button" class="btn btn-outline btn-sm" id="tasks-refresh-btn">Refresh Queue</button>
+          </div>
         </div>
-      ` : emptyBox('All caught up', 'No unclaimed pickup tasks right now.', '', ICON.bike), false, 'Search tasks…');
-      document.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', async () => {
-        try { await api(`/api/rider/tasks/${b.dataset.acc}/accept`, { method: 'POST' }); toast('Task accepted!'); window.location.href = '/rider/active-delivery'; } catch (e) { toast(e.message, true); }
+        <div class="batch-bar" id="batch-bar" hidden>
+          <div class="batch-bar-meta">
+            <strong id="batch-count">0 orders selected</strong>
+            <span class="sub" style="margin:0">One rider can carry &amp; deliver multiple orders independently.</span>
+          </div>
+          <div class="batch-bar-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="batch-clear-btn">Clear</button>
+            <button type="button" class="btn btn-accent btn-sm" id="batch-accept-btn">Accept Selected Orders</button>
+          </div>
+        </div>
+        ${readyHtml}
+        ${awaitingHtml}
+        <div class="task-modal-backdrop" id="task-modal" hidden>
+          <div class="task-modal" role="dialog" aria-modal="true" aria-labelledby="tm-title">
+            <div class="task-modal-hero">
+              <img id="tm-img" src="/assets/bowl-feature.jpg" alt="" />
+              <button type="button" class="task-modal-close" id="tm-close" aria-label="Close">×</button>
+            </div>
+            <div class="task-modal-body" id="tm-body"></div>
+          </div>
+        </div>
+      `, false, 'Search food or area…');
+
+      const batchBar = document.getElementById('batch-bar');
+      const batchCount = document.getElementById('batch-count');
+      const modal = document.getElementById('task-modal');
+      const modalImg = document.getElementById('tm-img');
+      const modalBody = document.getElementById('tm-body');
+
+      function syncBatchUI() {
+        const n = selected.size;
+        if (batchBar) batchBar.hidden = n === 0;
+        if (batchCount) batchCount.textContent = `${n} ${n === 1 ? 'order' : 'orders'} selected`;
+        const btn = document.getElementById('batch-accept-btn');
+        if (btn) btn.textContent = `Accept ${n} ${n === 1 ? 'Order' : 'Orders'}`;
+        document.querySelectorAll('[data-card-id]').forEach((c) => {
+          c.classList.toggle('is-selected', selected.has(c.dataset.cardId));
+        });
+      }
+
+      async function acceptTask(taskId) {
+        try {
+          await api(`/api/rider/tasks/${taskId}/accept`, { method: 'POST' });
+          toast('Order accepted! Opening active delivery…');
+          window.location.href = '/rider/active-delivery';
+        } catch (e) {
+          toast(e.message, true);
+        }
+      }
+
+      async function acceptBatch(ids) {
+        try {
+          const res = await api('/api/rider/tasks/accept-batch', {
+            method: 'POST',
+            body: JSON.stringify({ donation_ids: ids }),
+          });
+          const okN = (res.accepted_ids || []).length;
+          const skipN = (res.skipped || []).length;
+          if (!okN) {
+            toast('No selected tasks were available anymore.', true);
+            return renderRoute(user);
+          }
+          toast(`Accepted ${okN} ${okN === 1 ? 'order' : 'orders'}${skipN ? ` (${skipN} skipped)` : ''}! Opening route…`);
+          window.location.href = '/rider/active-delivery';
+        } catch (e) {
+          toast(e.message, true);
+        }
+      }
+
+      function closeModal() {
+        if (modal) modal.hidden = true;
+      }
+
+      function openModalFor(id) {
+        const item = allById.get(id);
+        if (!item || !modal) return;
+        modalImg.src = CAT_IMG[item.category] || '/assets/bowl-feature.jpg';
+        modalImg.alt = item.title;
+        const routeText = item._ready
+          ? `${item.pickup_area || 'Bengaluru'} → ${item.dropoff_area || 'Bengaluru'} (${item.distance_km} km)`
+          : `${item.pickup_area || 'Bengaluru'} (Drop-off assigned after NGO claim)`;
+        const mapUrl = item._ready
+          ? gmapRouteEmbed(`${item.pickup_area}, Bengaluru`, `${item.dropoff_area}, Bengaluru`)
+          : gmapPlaceEmbed(`${item.pickup_area || 'Bengaluru'}, Bengaluru`);
+        const mapExt = item._ready
+          ? gmapDirUrl(`${item.pickup_area}, Bengaluru`, `${item.dropoff_area}, Bengaluru`)
+          : gmapDirUrl(`${item.pickup_area || 'Bengaluru'}, Bengaluru`, '');
+        const tempStr = item.temp_c !== undefined && item.temp_c !== null ? ` · ${item.temp_c}°C` : '';
+        modalBody.innerHTML = `
+          <div class="task-modal-title-row">
+            <div>
+              <h3 id="tm-title">${esc(item.title)}</h3>
+              <span class="sub">${esc(item.id)} · ${esc(item.donor_org || 'Kitchen Partner')}</span>
+            </div>
+            ${item._ready ? badge(item.status) : `<span class="badge b-AWAITING">Awaiting NGO</span>`}
+          </div>
+          <div class="task-modal-grid">
+            <div><span>Category</span><strong>${esc(item.category || 'Prepared Food')}</strong></div>
+            <div><span>Quantity</span><strong>${item.quantity_kg} kg (${item.portions} plates)</strong></div>
+            <div><span>Storage</span><strong>${esc(item.storage_required || 'Ambient')}${tempStr}</strong></div>
+            <div><span>Pickup Window</span><strong>${esc(item.pickup_window || 'TBD')}</strong></div>
+            <div style="grid-column:1 / -1"><span>Route</span><strong>${esc(routeText)}</strong></div>
+          </div>
+          <iframe class="gmap-frame gmap-frame-sm" src="${mapUrl}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google Map preview"></iframe>
+          ${(item.dietary_tags || []).length ? `<div class="tags">${item.dietary_tags.map((tg) => `<span class="tag">${esc(tg)}</span>`).join('')}</div>` : ''}
+          <div class="timeline" style="margin-block:4px">
+            <div class="t-step is-done"><strong>1. Listed</strong>By donor</div>
+            <div class="t-step ${item._ready ? 'is-done' : ''}"><strong>2. Claimed</strong>By NGO</div>
+            <div class="t-step"><strong>3. Pickup</strong>By rider</div>
+            <div class="t-step"><strong>4. Delivered</strong>Complete</div>
+          </div>
+          ${item._ready
+            ? `<div class="notice" style="margin-bottom:0">Accepting unlocks exact street addresses and donor/receiver contact numbers. You can accept multiple orders together!</div>`
+            : `<div class="notice" style="margin-bottom:0"><strong>Waiting for NGO Claim:</strong> Once an NGO claims this batch in the Receiver Portal, the <strong>Accept Order</strong> button unlocks here automatically.</div>`
+          }
+          <div class="task-modal-actions">
+            <a href="${mapExt}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open in Google Maps ↗</a>
+            <button type="button" class="btn btn-outline btn-sm" id="tm-cancel-btn">Close</button>
+            ${item._ready
+              ? `<button type="button" class="btn btn-accent btn-sm" id="tm-accept-btn">Accept Order</button>`
+              : `<button type="button" class="btn btn-accent btn-sm" id="tm-refresh-btn">Refresh Status</button>`
+            }
+          </div>
+        `;
+        modal.hidden = false;
+        document.getElementById('tm-cancel-btn')?.addEventListener('click', closeModal);
+        document.getElementById('tm-accept-btn')?.addEventListener('click', () => acceptTask(item.id));
+        document.getElementById('tm-refresh-btn')?.addEventListener('click', () => { closeModal(); renderRoute(user); });
+      }
+
+      document.querySelectorAll('[data-sel-task]').forEach((cb) => {
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          if (cb.checked) selected.add(cb.dataset.selTask);
+          else selected.delete(cb.dataset.selTask);
+          syncBatchUI();
+        });
+      });
+      document.getElementById('select-all-tasks')?.addEventListener('click', () => {
+        document.querySelectorAll('[data-sel-task]').forEach((cb) => {
+          cb.checked = true;
+          selected.add(cb.dataset.selTask);
+        });
+        syncBatchUI();
+      });
+      document.getElementById('batch-clear-btn')?.addEventListener('click', () => {
+        selected.clear();
+        document.querySelectorAll('[data-sel-task]').forEach((cb) => { cb.checked = false; });
+        syncBatchUI();
+      });
+      document.getElementById('batch-accept-btn')?.addEventListener('click', () => {
+        if (selected.size) acceptBatch(Array.from(selected));
+      });
+      document.getElementById('tasks-refresh-btn')?.addEventListener('click', () => renderRoute(user));
+      document.getElementById('tm-close')?.addEventListener('click', closeModal);
+      modal?.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+      document.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        acceptTask(b.dataset.acc);
       }));
+
+      document.querySelectorAll('[data-open-task]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('[data-acc]') || e.target.closest('.task-select-pill')) return;
+          e.stopPropagation();
+          openModalFor(el.dataset.openTask);
+        });
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openModalFor(el.dataset.openTask);
+          }
+        });
+      });
       return;
     }
 
     if (path === '/rider/active-delivery') {
       const d = await api('/api/rider/active-delivery');
-      renderShell(user, 'Active Delivery', d.deliveries.length ? d.deliveries.map((x) => {
+      const deliveries = d.deliveries || [];
+      const sum = d.summary || {
+        order_count: deliveries.length,
+        total_kg: deliveries.reduce((s, x) => s + Number(x.quantity_kg || 0), 0),
+        total_portions: deliveries.reduce((s, x) => s + Number(x.portions || 0), 0),
+        assigned_count: deliveries.filter((x) => x.status === 'RIDER_ASSIGNED').length,
+      };
+      const firstDel = deliveries[0];
+      const fullRouteUrl = deliveries.length ? gmapMultiStopUrl(deliveries) : '';
+
+      const summaryBar = deliveries.length ? `
+        <div class="batch-bar">
+          <div class="batch-bar-meta">
+            <strong>${sum.order_count} Active ${sum.order_count === 1 ? 'Order' : 'Orders'}</strong>
+            <span>${sum.total_kg} kg · ${sum.total_portions} plates total</span>
+          </div>
+          <div class="batch-bar-actions">
+            <a href="${fullRouteUrl}" target="_blank" rel="noopener" class="btn btn-accent btn-sm">Open Full Route in Google Maps ↗</a>
+            ${sum.assigned_count >= 2 ? `<button type="button" class="btn btn-outline btn-sm" id="pickup-all-btn">Confirm All Pickups (${sum.assigned_count})</button>` : ''}
+            <a href="/rider/tasks" class="btn btn-outline btn-sm">+ Add More Orders</a>
+          </div>
+        </div>
+        <div class="map-panel" id="rider-map-panel">
+          <div class="map-panel-head">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <strong style="font-size:0.9rem">Live Route Map</strong>
+              <div class="map-chip-row">
+                ${deliveries.map((x, idx) => `<button type="button" class="map-chip ${idx === 0 ? 'is-active' : ''}" data-map-id="${x.id}">${esc(x.id)}</button>`).join('')}
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <a id="map-open-link" href="${gmapDirUrl(firstDel.pickup_address, firstDel.dropoff_address)}" target="_blank" rel="noopener" class="map-link-inline" style="margin:0">Navigate ↗</a>
+              <button type="button" class="btn btn-outline btn-sm" id="toggle-map-btn">Hide Map</button>
+            </div>
+          </div>
+          <iframe id="rider-gmap-iframe" class="gmap-frame" src="${gmapRouteEmbed(firstDel.pickup_address, firstDel.dropoff_address)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google Maps Delivery Route"></iframe>
+        </div>
+        <div class="filter-pills">
+          <button type="button" class="filter-pill is-active" data-status-filter="ALL">All (${deliveries.length})</button>
+          <button type="button" class="filter-pill" data-status-filter="RIDER_ASSIGNED">Assigned (${deliveries.filter((x) => x.status === 'RIDER_ASSIGNED').length})</button>
+          <button type="button" class="filter-pill" data-status-filter="PICKED_UP">Picked Up (${deliveries.filter((x) => x.status === 'PICKED_UP').length})</button>
+          <button type="button" class="filter-pill" data-status-filter="IN_TRANSIT">In Transit (${deliveries.filter((x) => x.status === 'IN_TRANSIT').length})</button>
+        </div>
+      ` : '';
+
+      renderShell(user, 'Active Delivery', deliveries.length ? `${summaryBar}${deliveries.map((x) => {
         const step = x.status === 'RIDER_ASSIGNED' ? 1 : x.status === 'PICKED_UP' ? 2 : 3;
-        return `<div class="panel">
-          <div class="panel-head"><div><h3>${esc(x.id)} · ${esc(x.title)}</h3><p>${esc(x.pickup_address)} → ${esc(x.dropoff_address)}</p></div>${badge(x.status)}</div>
-          <p class="sub">Donor: ${esc(x.donor_contact?.name || '')} (${esc(x.donor_contact?.phone || '')}) · Receiver: ${esc(x.receiver_contact?.org || '')} (${esc(x.receiver_contact?.phone || '')})</p>
+        return `<div class="panel" data-delivery-card data-status="${x.status}">
+          <div class="panel-head">
+            <div>
+              <h3>${esc(x.id)} · Delivery Batch</h3>
+              <p>${esc(x.pickup_address)} → ${esc(x.dropoff_address)}</p>
+              <a class="map-link-inline" href="${gmapDirUrl(x.pickup_address, x.dropoff_address)}" target="_blank" rel="noopener">Open directions in Google Maps ↗</a>
+            </div>
+            ${badge(x.status)}
+          </div>
+          ${foodDetailsBlock(x)}
+          <p class="sub" style="margin:0 0 12px">Donor: <strong>${esc(x.donor_contact?.org || x.donor_org || '')}</strong> (${esc(x.donor_contact?.name || '')} · ${esc(x.donor_contact?.phone || '')}) · Receiver: <strong>${esc(x.receiver_contact?.org || x.receiver_org || '')}</strong> (${esc(x.receiver_contact?.phone || '')})</p>
           <div class="timeline">
             <div class="t-step is-done"><strong>1. Assigned</strong>Ready</div>
             <div class="t-step ${step >= 2 ? 'is-done' : ''}"><strong>2. Picked Up</strong>Kitchen</div>
@@ -574,19 +1011,88 @@
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             ${x.status === 'RIDER_ASSIGNED' ? `<button type="button" class="btn btn-accent btn-sm" data-st="${x.id}" data-next="PICKED_UP">Confirm Pickup</button><button type="button" class="btn btn-outline btn-sm" data-st="${x.id}" data-next="CLAIMED">Return to queue</button>` : ''}
             ${x.status === 'PICKED_UP' ? `<button type="button" class="btn btn-accent btn-sm" data-st="${x.id}" data-next="IN_TRANSIT">Start Transit</button>` : ''}
-            ${x.status === 'IN_TRANSIT' ? `<button type="button" class="btn btn-accent btn-sm" data-st="${x.id}" data-next="DELIVERED">Confirm Delivery</button>` : ''}
+            ${x.status === 'IN_TRANSIT' ? `
+              <div class="handover-verify-bar">
+                <div style="flex:1;min-width:180px">
+                  <strong style="font-size:0.84rem;display:block">Verify Safe Handover</strong>
+                  <span class="sub">Ask receiver for their 6-digit handover code upon arrival</span>
+                </div>
+                <input type="text" class="handover-input" data-code-for="${x.id}" inputmode="numeric" maxlength="6" placeholder="000000" aria-label="Receiver handover code" />
+                <button type="button" class="btn btn-accent btn-sm" data-st="${x.id}" data-next="DELIVERED">Confirm Delivery</button>
+              </div>
+            ` : ''}
           </div>
         </div>`;
-      }).join('') : emptyBox('No active deliveries', 'Pick up a task from the Pickup Tasks page to begin.', `<a href="/rider/tasks" class="btn btn-accent btn-sm">View Pickup Tasks</a>`, ICON.bike));
+      }).join('')}` : emptyBox('No active deliveries', 'Accept one or more tasks from Pickup Tasks to build your delivery route.', `<a href="/rider/tasks" class="btn btn-accent btn-sm">View Pickup Tasks</a>`, ICON.bike));
+
+      const mapFrame = document.getElementById('rider-gmap-iframe');
+      const mapLink = document.getElementById('map-open-link');
+      document.querySelectorAll('[data-map-id]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const item = deliveries.find((x) => x.id === chip.dataset.mapId);
+          if (!item || !mapFrame) return;
+          document.querySelectorAll('[data-map-id]').forEach((c) => c.classList.remove('is-active'));
+          chip.classList.add('is-active');
+          mapFrame.src = gmapRouteEmbed(item.pickup_address, item.dropoff_address);
+          if (mapLink) mapLink.href = gmapDirUrl(item.pickup_address, item.dropoff_address);
+        });
+      });
+
+      document.getElementById('toggle-map-btn')?.addEventListener('click', (e) => {
+        if (!mapFrame) return;
+        const hide = mapFrame.style.display !== 'none';
+        mapFrame.style.display = hide ? 'none' : 'block';
+        e.currentTarget.textContent = hide ? 'Show Map' : 'Hide Map';
+      });
+
+      document.querySelectorAll('[data-status-filter]').forEach((pill) => {
+        pill.addEventListener('click', () => {
+          const f = pill.dataset.statusFilter;
+          document.querySelectorAll('[data-status-filter]').forEach((p) => p.classList.toggle('is-active', p === pill));
+          document.querySelectorAll('[data-delivery-card]').forEach((card) => {
+            card.style.display = f === 'ALL' || card.dataset.status === f ? '' : 'none';
+          });
+        });
+      });
+
+      document.getElementById('pickup-all-btn')?.addEventListener('click', async () => {
+        const assigned = deliveries.filter((x) => x.status === 'RIDER_ASSIGNED');
+        let ok = 0;
+        for (const item of assigned) {
+          try {
+            await api(`/api/rider/deliveries/${item.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'PICKED_UP' }) });
+            ok++;
+          } catch { /* continue */ }
+        }
+        toast(`Marked ${ok} orders as PICKED_UP!`);
+        renderRoute(user);
+      });
+
       document.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', async () => {
-        try { await api(`/api/rider/deliveries/${b.dataset.st}/status`, { method: 'POST', body: JSON.stringify({ status: b.dataset.next }) }); toast(`Updated to ${b.dataset.next}`); renderRoute(user); } catch (e) { toast(e.message, true); }
+        const next = b.dataset.next;
+        const payload = { status: next };
+        if (next === 'DELIVERED') {
+          const inp = document.querySelector(`[data-code-for="${b.dataset.st}"]`);
+          const code = (inp?.value || '').replace(/\D/g, '');
+          if (code.length !== 6) {
+            toast('Enter the 6-digit delivery code from the receiver.', true);
+            inp?.focus();
+            return;
+          }
+          payload.delivery_code = code;
+        }
+        try {
+          await api(`/api/rider/deliveries/${b.dataset.st}/status`, { method: 'POST', body: JSON.stringify(payload) });
+          toast(next === 'DELIVERED' ? 'Handover verified & delivered!' : `Updated to ${next}`);
+          renderRoute(user);
+        } catch (e) { toast(e.message, true); }
       }));
       return;
     }
 
     if (path === '/rider/history') {
       const d = await api('/api/rider/history');
-      renderShell(user, 'Delivery History', `<div class="panel">${donTable(d.history)}</div>`, false, 'Search history…');
+      renderShell(user, 'Delivery History', `<div class="panel">${donTable(d.history, false, true)}</div>`, false, 'Search history…');
       return;
     }
 
@@ -659,7 +1165,7 @@
 
     if (path === '/admin/deliveries') {
       const d = await api('/api/admin/deliveries');
-      renderShell(user, 'Deliveries Monitor', `<div class="panel">${donTable(d.deliveries)}</div>`, false, 'Search deliveries…');
+      renderShell(user, 'Deliveries Monitor', `<div class="panel">${donTable(d.deliveries, false, true)}</div>`, false, 'Search deliveries…');
       return;
     }
 
