@@ -556,6 +556,87 @@ img {
   }
 }
 
+/* ======================== Tasteful 3D Aesthetic Depth ======================== */
+body {
+  background:
+    radial-gradient(circle at 12% 10%, rgba(46, 125, 50, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 88% 85%, rgba(20, 83, 45, 0.07) 0%, transparent 42%),
+    var(--bg);
+}
+
+.hero-media-3d {
+  perspective: 1200px;
+  border-radius: 26px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 28px 65px -16px rgba(20, 83, 45, 0.28),
+    0 10px 24px -8px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transform: perspective(1200px) rotateY(-4deg) rotateX(2deg) translateZ(0);
+  transition: transform 0.45s var(--ease), box-shadow 0.45s var(--ease);
+}
+
+.hero-media-3d:hover {
+  transform: perspective(1200px) rotateY(0deg) rotateX(0deg) translateY(-6px) scale(1.015);
+  box-shadow:
+    0 36px 80px -16px rgba(20, 83, 45, 0.34),
+    0 14px 32px -10px rgba(15, 23, 42, 0.16);
+}
+
+.stats-row {
+  background: linear-gradient(180deg, #ffffff 0%, #f9fbf8 100%);
+  box-shadow:
+    0 20px 44px -18px rgba(20, 83, 45, 0.14),
+    0 6px 14px -6px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 #ffffff;
+}
+
+.step-card,
+.portal-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fafcfa 100%);
+  box-shadow:
+    0 12px 26px -12px rgba(15, 23, 42, 0.09),
+    0 3px 8px -3px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 #ffffff;
+  transform: perspective(1000px) translateZ(0);
+  transition: transform 0.28s var(--ease), border-color 0.22s var(--ease), box-shadow 0.28s var(--ease);
+}
+
+.step-card:hover,
+.portal-card:hover {
+  transform: perspective(1000px) translateY(-6px) rotateX(2.5deg) translateZ(12px);
+  box-shadow:
+    0 24px 48px -14px rgba(20, 83, 45, 0.18),
+    0 8px 18px -6px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 #ffffff;
+}
+
+.portal-icon {
+  box-shadow:
+    0 8px 18px -6px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.btn-primary {
+  box-shadow:
+    0 10px 22px -6px rgba(20, 83, 45, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 16px 32px -8px rgba(20, 83, 45, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+@media (max-width: 900px) {
+  .hero-media-3d {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

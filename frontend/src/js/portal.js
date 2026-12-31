@@ -31,11 +31,92 @@
   };
 
   const CAT_IMG = {
-    'South Indian Tiffin': '/assets/bowl-feature.jpg',
-    'North Indian Thali': '/assets/prevent-harvest.jpg',
-    'Biryani & Rice': '/assets/predict-kitchen.jpg',
-    'Sweets & Snacks': '/assets/community-table.jpg',
+    'South Indian Tiffin': '/assets/dish-dosa-tiffin.jpg',
+    'North Indian Thali': '/assets/dish-north-thali.jpg',
+    'Biryani & Rice': '/assets/dish-biryani.jpg',
+    'Sweets & Snacks': '/assets/dish-sweets-snacks.jpg',
   };
+
+  function getDishImg(itemOrTitle, category = '') {
+    if (itemOrTitle && typeof itemOrTitle === 'object') {
+      if (itemOrTitle.image_url) return itemOrTitle.image_url;
+      category = itemOrTitle.category || '';
+      itemOrTitle = itemOrTitle.title || '';
+    }
+    const t = `${itemOrTitle || ''} ${category || ''}`.toLowerCase();
+    if (/biryani|hyderabadi|dum|tehri/.test(t)) return '/assets/dish-biryani.jpg';
+    if (/dosa|idli|vada|sambar|uttapam|pongal|upma|chutney|appam|tiffin/.test(t)) return '/assets/dish-dosa-tiffin.jpg';
+    if (/samosa|jalebi|gulab|jamun|laddu|halwa|dhokla|poha|sweet|snack|mithai|pakora|kachori|barfi|kheer/.test(t)) return '/assets/dish-sweets-snacks.jpg';
+    if (/rajma|chawal|khichdi|pulao|curd rice|lemon rice|bisi bele|fried rice|jeera rice/.test(t)) return '/assets/dish-pulao-khichdi.jpg';
+    if (/paneer|dal|naan|roti|chapati|paratha|chole|sabzi|thali|curry|butter|kadai|malai|kofta|pav|bhaji/.test(t)) return '/assets/dish-north-thali.jpg';
+    return CAT_IMG[category] || '/assets/dish-north-thali.jpg';
+  }
+
+  /* Free Indian Location Recommendations (local curated API + live OpenStreetMap India fallback) */
+  const _locCache = new Map();
+  async function fetchLocationSuggestions(query) {
+    const q = (query || '').trim();
+    const key = q.toLowerCase();
+    if (_locCache.has(key)) return _locCache.get(key);
+    let list = [];
+    try {
+      const r = await fetch(`/api/locations/suggest?q=${encodeURIComponent(q)}`);
+      if (r.ok) {
+        const d = await r.json();
+        list = d.suggestions || [];
+      }
+    } catch { /* ignore */ }
+    if (q.length >= 3 && list.length < 4) {
+      try {
+        const nr = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=4&q=${encodeURIComponent(q)}`);
+        if (nr.ok) {
+          const items = await nr.json();
+          items.forEach((it) => {
+            const label = String(it.display_name || '').split(',').slice(0, 4).join(', ').trim();
+            if (label && !list.some((x) => x.label.toLowerCase() === label.toLowerCase())) {
+              list.push({ label, lat: Number(it.lat), lng: Number(it.lon) });
+            }
+          });
+        }
+      } catch { /* ignore offline */ }
+    }
+    const final = list.slice(0, 6);
+    _locCache.set(key, final);
+    return final;
+  }
+
+  function attachLocationSuggest(inputEl, listEl, onPick) {
+    if (!inputEl || !listEl) return;
+    let deb = null;
+    async function render(q) {
+      const items = await fetchLocationSuggestions(q);
+      if (!items.length) {
+        listEl.hidden = true;
+        return;
+      }
+      listEl.innerHTML = items
+        .map((it, idx) => `<button type="button" class="loc-suggest-item" data-loc-idx="${idx}">📍 <span>${esc(it.label)}</span></button>`)
+        .join('');
+      listEl.hidden = false;
+      listEl.querySelectorAll('[data-loc-idx]').forEach((btn) => {
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          const chosen = items[Number(btn.dataset.locIdx)];
+          inputEl.value = chosen.label;
+          listEl.hidden = true;
+          if (onPick) onPick(chosen);
+        });
+      });
+    }
+    inputEl.addEventListener('focus', () => render(inputEl.value));
+    inputEl.addEventListener('input', () => {
+      clearTimeout(deb);
+      deb = setTimeout(() => render(inputEl.value), 220);
+    });
+    inputEl.addEventListener('blur', () => {
+      setTimeout(() => { listEl.hidden = true; }, 160);
+    });
+  }
 
   const LAYOUTS = {
     DONOR: {
@@ -275,7 +356,7 @@
 
   function foodDetailsBlock(x) {
     const tags = Array.isArray(x.dietary_tags) ? x.dietary_tags : [];
-    const img = CAT_IMG[x.category] || '/assets/bowl-feature.jpg';
+    const img = getDishImg(x);
     const tempText = x.temp_c !== undefined && x.temp_c !== null ? ` · ${x.temp_c}°C` : '';
     return `
       <div class="delivery-food-strip">
@@ -528,16 +609,16 @@
 
     function drawItem(x) {
       const loc = x.live_location;
-      const origin = x.pickup_address || x.pickup_area || 'Indiranagar, Bengaluru';
-      const dest = x.dropoff_address || x.dropoff_area || 'Bengaluru';
-      const mapSrc = loc ? gmapPinEmbed(loc.lat, loc.lng) : gmapRouteEmbed(origin, dest);
-      const mapExt = loc ? gmapPinUrl(loc.lat, loc.lng) : gmapDirUrl(origin, dest);
+      const originLabel = x.pickup_address || x.pickup_area || '—';
+      const destLabel = x.dropoff_address || x.dropoff_area || '—';
       const rank = { CLAIMED: 1, RIDER_ASSIGNED: 2, PICKED_UP: 3, IN_TRANSIT: 4, DELIVERED: 5 }[x.status] || 0;
-      const riderName = x.assigned_rider?.name || x.rider_name || 'Awaiting rider';
+      const riderName = x.assigned_rider?.name || x.rider_name || 'Awaiting delivery boy';
+      const riderPhone = x.assigned_rider?.phone || '';
+      const mapExt = loc ? gmapPinUrl(loc.lat, loc.lng) : (destLabel !== '—' ? gmapDirUrl(originLabel, destLabel) : 'https://maps.google.com');
       body.innerHTML = `
         <div class="task-modal-title-row">
           <div>
-            <h3 id="lt-title">${esc(x.id)} · Live Order Tracking</h3>
+            <h3 id="lt-title">${esc(x.id)} · Track Delivery Boy</h3>
             <span class="sub">${esc(x.title)} · ${x.quantity_kg} kg (${x.portions} plates)</span>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="lt-close">Close</button>
@@ -545,12 +626,15 @@
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           ${badge(x.status)}
           ${loc
-            ? `<span class="gps-badge"><i class="gps-dot"></i>GPS Live · ${esc(fmtTimeAgo(loc.updated_at))}</span>`
-            : `<span class="gps-badge is-idle"><i class="gps-dot"></i>Route Preview (no live GPS ping yet)</span>`
+            ? `<span class="gps-badge"><i class="gps-dot"></i>Delivery Boy Live · ${esc(fmtTimeAgo(loc.updated_at))}</span>`
+            : `<span class="gps-badge is-idle"><i class="gps-dot"></i>Waiting for delivery boy GPS</span>`
           }
           ${x.delivery_verified ? `<span class="badge-verified" style="margin:0">✓ Code Verified</span>` : ''}
         </div>
-        <iframe class="gmap-frame" style="height:260px;border-radius:12px;border:1px solid var(--border)" src="${mapSrc}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Live delivery map"></iframe>
+        ${loc
+          ? `<iframe class="gmap-frame" style="height:260px;border-radius:12px;border:1px solid var(--border)" src="${gmapPinEmbed(loc.lat, loc.lng)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Delivery boy live location"></iframe>`
+          : `<div class="empty-state" style="padding:28px 18px"><strong>Waiting for delivery boy's live GPS location</strong><span class="sub" style="margin-top:4px">Once the assigned delivery boy taps <b>Share Live GPS</b> or moves, their live pin appears here automatically.</span></div>`
+        }
         <div class="timeline" style="margin-block:2px;grid-template-columns:repeat(5,minmax(0,1fr))">
           <div class="t-step ${rank >= 1 ? 'is-done' : ''}"><strong>1. Claimed</strong>NGO</div>
           <div class="t-step ${rank >= 2 ? 'is-done' : ''}"><strong>2. Assigned</strong>Rider</div>
@@ -559,14 +643,15 @@
           <div class="t-step ${rank >= 5 ? 'is-done' : ''}"><strong>5. Done</strong>Arrived</div>
         </div>
         <div class="task-modal-grid">
-          <div><span>Driver / Rider</span><strong>${esc(riderName)}</strong></div>
+          <div><span>Delivery Boy</span><strong>${esc(riderName)}</strong>${riderPhone ? `<span class="sub">${esc(riderPhone)}</span>` : ''}</div>
           <div><span>Receiver NGO</span><strong>${esc(x.receiver_org || x.assigned_ngo?.name || '—')}</strong></div>
-          <div style="grid-column:1 / -1"><span>Route</span><strong>${esc(origin)} → ${esc(dest)}</strong></div>
-          ${loc ? `<div style="grid-column:1 / -1"><span>Last GPS Coordinates</span><strong>${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}</strong></div>` : ''}
+          <div style="grid-column:1 / -1"><span>From (Pickup Address)</span><strong>${esc(originLabel)}</strong></div>
+          <div style="grid-column:1 / -1"><span>To (Delivery Address)</span><strong>${esc(destLabel)}</strong></div>
+          ${loc ? `<div style="grid-column:1 / -1"><span>Delivery Boy GPS</span><strong>${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}</strong></div>` : ''}
         </div>
         <div class="task-modal-actions">
-          <a href="${mapExt}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open in Google Maps ↗</a>
-          <button type="button" class="btn btn-accent btn-sm" id="lt-refresh">Refresh Now</button>
+          ${loc ? `<a href="${mapExt}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open Driver Pin in Google Maps ↗</a>` : ''}
+          <button type="button" class="btn btn-accent btn-sm" id="lt-refresh">Refresh Location</button>
         </div>
       `;
       document.getElementById('lt-close')?.addEventListener('click', close);
@@ -598,7 +683,7 @@
         <tr data-searchable>
           <td>
             <div class="delivery-cell-flex">
-              ${showFoodMeta ? `<img class="delivery-cell-thumb" src="${CAT_IMG[d.category] || '/assets/bowl-feature.jpg'}" alt="${esc(d.title)}" loading="lazy" />` : ''}
+              ${showFoodMeta ? `<img class="delivery-cell-thumb" src="${getDishImg(d)}" alt="${esc(d.title)}" loading="lazy" />` : ''}
               <div><strong>${esc(d.title)}</strong><span class="sub">${esc(d.id)}${d.parent_donation_id ? ` (from ${esc(d.parent_donation_id)})` : ''} · ${esc(d.category || 'Food')} · ${esc(d.pickup_window)}</span>${d.delivery_code ? handoverBadge(d.delivery_code) : ''}</div>
             </div>
           </td>
@@ -666,44 +751,138 @@
     }
 
     if (path === '/donor/donate') {
+      const defaultPickup = user.address || 'Indiranagar, 100 Feet Road, Bengaluru';
       renderShell(user, 'Donate Food', `
         <div class="panel">
-          <div class="panel-head"><div><h3>Create a surplus food listing</h3><p>Batches over 80 kg enter Admin operational review automatically.</p></div></div>
-          <form id="donate-form" class="form-grid">
-            <div class="field"><label for="d-title">Dish / bundle title</label><input id="d-title" placeholder="e.g., Paneer Butter Masala &amp; Rotis" required /></div>
-            <div class="row-2">
-              <div class="field"><label for="d-cat">Category</label><select id="d-cat"><option>South Indian Tiffin</option><option>North Indian Thali</option><option>Biryani &amp; Rice</option><option>Sweets &amp; Snacks</option></select></div>
-              <div class="field"><label for="d-store">Storage required</label><select id="d-store"><option>Hot-Held</option><option>Refrigerated</option><option>Ambient</option><option>Frozen</option></select></div>
+          <div class="panel-head"><div><h3>Create a surplus food listing</h3><p>Authentic dish photo updates automatically as you type your dish name.</p></div></div>
+          <div class="donate-layout">
+            <form id="donate-form" class="form-grid" style="max-width:none">
+              <div class="field"><label for="d-title">Dish / bundle title</label><input id="d-title" placeholder="e.g., Hyderabadi Veg Biryani, Masala Dosa, Paneer Butter Masala" required /></div>
+              <div class="row-2">
+                <div class="field"><label for="d-cat">Category</label><select id="d-cat"><option>South Indian Tiffin</option><option>North Indian Thali</option><option>Biryani &amp; Rice</option><option>Sweets &amp; Snacks</option></select></div>
+                <div class="field"><label for="d-store">Storage required</label><select id="d-store"><option>Hot-Held</option><option>Refrigerated</option><option>Ambient</option><option>Frozen</option></select></div>
+              </div>
+              <div class="row-2">
+                <div class="field"><label for="d-kg">Quantity (kg)</label><input type="number" step="0.5" min="0.5" id="d-kg" value="15" required /></div>
+                <div class="field"><label for="d-portions">Estimated plates</label><input type="number" min="1" id="d-portions" value="30" required /></div>
+              </div>
+              <div class="field">
+                <label for="d-pickup-addr">Pickup address (from where to collect food)</label>
+                <div class="loc-suggest-wrap">
+                  <div class="loc-input-row">
+                    <input id="d-pickup-addr" value="${esc(defaultPickup)}" placeholder="Start typing locality, e.g., Indiranagar, Koramangala, Pune..." autocomplete="off" required />
+                    <button type="button" class="loc-gps-btn" id="d-use-gps">Use GPS</button>
+                  </div>
+                  <div class="loc-suggest-list" id="d-pickup-suggest" hidden></div>
+                </div>
+                <span class="sub" id="d-gps-status">Select a recommended location or click Use GPS for exact coordinates.</span>
+              </div>
+              <div class="row-2">
+                <div class="field"><label for="d-window">Pickup window</label><input id="d-window" value="19:30 – 20:30" required /></div>
+                <div class="field"><label for="d-exp">Expires in (minutes)</label><input type="number" min="1" max="720" id="d-exp" value="60" required /></div>
+              </div>
+              <div class="field"><label for="d-img-url">Custom dish photo URL (optional)</label><input id="d-img-url" type="url" placeholder="Leave blank to use matched Indian dish photo automatically" /></div>
+              <div class="field"><label for="d-tags">Dietary tags (comma-separated)</label><input id="d-tags" value="Pure Veg, Nut-Free" /></div>
+              <div><button type="submit" class="btn btn-accent">Publish Donation</button></div>
+            </form>
+
+            <div class="dish-preview-card card-3d">
+              <div class="dish-preview-thumb">
+                <img id="d-preview-img" src="/assets/dish-dosa-tiffin.jpg" alt="Dish preview" />
+                <span class="badge b-AVAILABLE">Dish Preview</span>
+              </div>
+              <div style="padding:16px;display:grid;gap:8px">
+                <strong id="d-preview-title">Your Indian dish photo</strong>
+                <span class="sub">Pick a preset photo or type your dish name:</span>
+                <div class="dish-preset-row">
+                  <button type="button" class="map-chip" data-img-preset="/assets/dish-dosa-tiffin.jpg">Dosa / Idli</button>
+                  <button type="button" class="map-chip" data-img-preset="/assets/dish-north-thali.jpg">Thali / Paneer</button>
+                  <button type="button" class="map-chip" data-img-preset="/assets/dish-biryani.jpg">Biryani</button>
+                  <button type="button" class="map-chip" data-img-preset="/assets/dish-pulao-khichdi.jpg">Rajma / Pulao</button>
+                  <button type="button" class="map-chip" data-img-preset="/assets/dish-sweets-snacks.jpg">Sweets / Snacks</button>
+                </div>
+              </div>
             </div>
-            <div class="row-2">
-              <div class="field"><label for="d-kg">Quantity (kg)</label><input type="number" step="0.5" min="0.5" id="d-kg" value="15" required /></div>
-              <div class="field"><label for="d-portions">Estimated plates</label><input type="number" min="1" id="d-portions" value="30" required /></div>
-            </div>
-            <div class="row-2">
-              <div class="field"><label for="d-window">Pickup window</label><input id="d-window" value="19:30 – 20:30" required /></div>
-              <div class="field"><label for="d-exp">Expires in (minutes)</label><input type="number" min="15" max="720" id="d-exp" value="120" required /></div>
-            </div>
-            <div class="field"><label for="d-tags">Dietary tags (comma-separated)</label><input id="d-tags" value="Pure Veg, Nut-Free" /></div>
-            <div><button type="submit" class="btn btn-accent">Publish Donation</button></div>
-          </form>
+          </div>
         </div>
       `);
+
+      let pickupLat = null;
+      let pickupLng = null;
+      let chosenPreset = '';
+      const titleEl = document.getElementById('d-title');
+      const catEl = document.getElementById('d-cat');
+      const imgUrlEl = document.getElementById('d-img-url');
+      const prevImg = document.getElementById('d-preview-img');
+      const prevTitle = document.getElementById('d-preview-title');
+      const addrEl = document.getElementById('d-pickup-addr');
+      const gpsStatus = document.getElementById('d-gps-status');
+
+      function refreshPreview() {
+        const custom = imgUrlEl?.value.trim();
+        const url = custom || chosenPreset || getDishImg(titleEl?.value, catEl?.value);
+        if (prevImg) prevImg.src = url;
+        if (prevTitle) prevTitle.textContent = titleEl?.value.trim() || 'Your Indian dish photo';
+      }
+      titleEl?.addEventListener('input', refreshPreview);
+      catEl?.addEventListener('change', () => { chosenPreset = ''; refreshPreview(); });
+      imgUrlEl?.addEventListener('input', refreshPreview);
+      document.querySelectorAll('[data-img-preset]').forEach((b) => {
+        b.addEventListener('click', () => {
+          chosenPreset = b.dataset.imgPreset;
+          if (imgUrlEl) imgUrlEl.value = '';
+          document.querySelectorAll('[data-img-preset]').forEach((x) => x.classList.remove('is-active'));
+          b.classList.add('is-active');
+          refreshPreview();
+        });
+      });
+
+      attachLocationSuggest(addrEl, document.getElementById('d-pickup-suggest'), (loc) => {
+        pickupLat = loc.lat;
+        pickupLng = loc.lng;
+        if (gpsStatus) gpsStatus.textContent = `Pinned: ${loc.label} (${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)})`;
+      });
+
+      document.getElementById('d-use-gps')?.addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        if (!navigator.geolocation) return toast('Browser geolocation not supported.', true);
+        btn.disabled = true;
+        btn.textContent = 'Locating…';
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            pickupLat = Number(pos.coords.latitude.toFixed(6));
+            pickupLng = Number(pos.coords.longitude.toFixed(6));
+            if (gpsStatus) gpsStatus.textContent = `GPS pinned: ${pickupLat}, ${pickupLng}`;
+            btn.disabled = false;
+            btn.textContent = 'GPS ✓';
+            toast('Pickup GPS pinned!');
+          },
+          () => { toast('GPS permission denied — pick from recommendations.', true); btn.disabled = false; btn.textContent = 'Use GPS'; },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      });
+
       document.getElementById('donate-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          const created = await api('/api/donor/donations', {
-            method: 'POST',
-            body: JSON.stringify({
-              title: document.getElementById('d-title').value.trim(),
-              category: document.getElementById('d-cat').value,
-              storage_required: document.getElementById('d-store').value,
-              quantity_kg: Number(document.getElementById('d-kg').value),
-              portions: Number(document.getElementById('d-portions').value),
-              pickup_window: document.getElementById('d-window').value.trim(),
-              expires_in_minutes: Number(document.getElementById('d-exp').value),
-              dietary_tags: document.getElementById('d-tags').value.split(',').map((s) => s.trim()).filter(Boolean),
-            }),
-          });
+          const payload = {
+            title: titleEl.value.trim(),
+            category: catEl.value,
+            storage_required: document.getElementById('d-store').value,
+            quantity_kg: Number(document.getElementById('d-kg').value),
+            portions: Number(document.getElementById('d-portions').value),
+            pickup_address: addrEl.value.trim(),
+            pickup_window: document.getElementById('d-window').value.trim(),
+            expires_in_minutes: Number(document.getElementById('d-exp').value),
+            dietary_tags: document.getElementById('d-tags').value.split(',').map((s) => s.trim()).filter(Boolean),
+          };
+          const customImg = imgUrlEl?.value.trim() || chosenPreset;
+          if (customImg) payload.image_url = customImg;
+          if (pickupLat !== null && pickupLng !== null) {
+            payload.pickup_lat = pickupLat;
+            payload.pickup_lng = pickupLng;
+          }
+          const created = await api('/api/donor/donations', { method: 'POST', body: JSON.stringify(payload) });
           toast(`Created ${created.id} (${created.status})`);
           window.location.href = '/donor/donations';
         } catch (err) { toast(err.message, true); }
@@ -777,13 +956,15 @@
 
     if (path === '/receiver/available-food') {
       const d = await api('/api/receiver/available-food');
+      const defaultDropoff = user.address || '';
+      const dropoffCoordsById = new Map();
       renderShell(user, 'Available Food', d.donations.length ? `
-        <div class="notice"><strong>Flexible Claiming:</strong> Need only part of a batch (e.g., 50 kg out of 100 kg)? Enter the quantity you need below — the rest stays open for other NGOs.</div>
+        <div class="notice"><strong>Flexible Claiming &amp; Delivery Location:</strong> Choose how many kg you need and pick where to deliver from the location recommendations.</div>
         <div class="card-grid">
           ${d.donations.map((x) => `
             <article class="food-card" data-searchable>
               <div class="food-thumb">
-                <img src="${CAT_IMG[x.category] || '/assets/bowl-feature.jpg'}" alt="${esc(x.title)}" loading="lazy" />
+                <img src="${getDishImg(x)}" alt="${esc(x.title)}" loading="lazy" />
                 ${badge(x.status)}
               </div>
               <div class="food-body">
@@ -804,6 +985,16 @@
                     <input type="number" class="partial-qty-input" id="qty-${x.id}" data-claim-qty="${x.id}" data-max-kg="${x.quantity_kg}" data-max-plates="${x.portions}" min="0.5" max="${x.quantity_kg}" step="0.5" value="${x.quantity_kg}" />
                     <span class="partial-qty-unit">of <strong>${x.quantity_kg} kg</strong> available</span>
                   </div>
+                  <div style="display:grid;gap:5px;padding-top:6px;border-top:1px solid var(--border)">
+                    <label for="drop-${x.id}" style="font-size:0.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em">Delivery Location</label>
+                    <div class="loc-suggest-wrap">
+                      <div class="loc-input-row">
+                        <input type="text" class="loc-mini-input" id="drop-${x.id}" data-drop-addr="${x.id}" value="${esc(defaultDropoff)}" placeholder="Type area or choose suggestion..." autocomplete="off" />
+                        <button type="button" class="loc-mini-btn" data-drop-gps="${x.id}">GPS</button>
+                      </div>
+                      <div class="loc-suggest-list" id="drop-sug-${x.id}" hidden></div>
+                    </div>
+                  </div>
                 </div>
                 <div class="food-foot">
                   <span class="sub" style="margin:0">Pickup: <strong>${esc(x.pickup_window)}</strong></span>
@@ -813,6 +1004,34 @@
             </article>`).join('')}
         </div>
       ` : emptyBox('No available donations right now', 'Check back soon — donors are notified when you need capacity.', '', ICON.heart), false, 'Search available food…');
+      d.donations.forEach((x) => {
+        attachLocationSuggest(
+          document.getElementById(`drop-${x.id}`),
+          document.getElementById(`drop-sug-${x.id}`),
+          (loc) => dropoffCoordsById.set(x.id, { lat: loc.lat, lng: loc.lng })
+        );
+      });
+      document.querySelectorAll('[data-drop-gps]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.dropGps;
+          if (!navigator.geolocation) return toast('Browser geolocation not supported.', true);
+          btn.disabled = true;
+          btn.textContent = '…';
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              dropoffCoordsById.set(id, {
+                lat: Number(pos.coords.latitude.toFixed(6)),
+                lng: Number(pos.coords.longitude.toFixed(6)),
+              });
+              btn.textContent = 'GPS ✓';
+              btn.disabled = false;
+              toast('Delivery GPS pinned!');
+            },
+            () => { toast('GPS denied — pick from suggestions.', true); btn.textContent = 'GPS'; btn.disabled = false; },
+            { enableHighAccuracy: true, timeout: 8000 }
+          );
+        });
+      });
       document.querySelectorAll('[data-claim-qty]').forEach((inp) => {
         inp.addEventListener('input', () => {
           const id = inp.dataset.claimQty;
@@ -842,9 +1061,18 @@
           return;
         }
         try {
+          const payload = reqKg !== null ? { requested_kg: reqKg } : {};
+          const addrEl = document.querySelector(`[data-drop-addr="${id}"]`);
+          const dropAddr = addrEl?.value.trim();
+          if (dropAddr) payload.dropoff_address = dropAddr;
+          const dc = dropoffCoordsById.get(id);
+          if (dc) {
+            payload.dropoff_lat = dc.lat;
+            payload.dropoff_lng = dc.lng;
+          }
           const res = await api(`/api/receiver/donations/${id}/claim`, {
             method: 'POST',
-            body: JSON.stringify(reqKg !== null ? { requested_kg: reqKg } : {}),
+            body: JSON.stringify(payload),
           });
           const remMsg = res.remaining_available_kg > 0 ? ` (${res.remaining_available_kg} kg still available for others)` : '';
           toast(`Claimed ${res.quantity_kg} kg! Code: ${res.delivery_code}${remMsg}`);
@@ -948,7 +1176,7 @@
         ? `<div class="card-grid">${ready.map((t) => `
             <article class="food-card is-clickable" data-searchable data-open-task="${t.id}" data-card-id="${t.id}" role="button" tabindex="0">
               <div class="food-thumb">
-                <img src="${CAT_IMG[t.category] || '/assets/bowl-feature.jpg'}" alt="${esc(t.title)}" loading="lazy" />
+                <img src="${getDishImg(t)}" alt="${esc(t.title)}" loading="lazy" />
                 ${badge(t.status)}
                 <label class="task-select-pill" title="Select for batch pickup">
                   <input type="checkbox" data-sel-task="${t.id}" />
@@ -979,7 +1207,7 @@
             ${awaiting.map((a) => `
               <article class="food-card is-clickable" data-searchable data-open-task="${a.id}" role="button" tabindex="0">
                 <div class="food-thumb">
-                  <img src="${CAT_IMG[a.category] || '/assets/bowl-feature.jpg'}" alt="${esc(a.title)}" loading="lazy" />
+                  <img src="${getDishImg(a)}" alt="${esc(a.title)}" loading="lazy" />
                   <span class="badge b-AWAITING">Awaiting NGO</span>
                 </div>
                 <div class="food-body">
@@ -1021,7 +1249,7 @@
         <div class="task-modal-backdrop" id="task-modal" hidden>
           <div class="task-modal" role="dialog" aria-modal="true" aria-labelledby="tm-title">
             <div class="task-modal-hero">
-              <img id="tm-img" src="/assets/bowl-feature.jpg" alt="" />
+              <img id="tm-img" src="/assets/dish-north-thali.jpg" alt="" />
               <button type="button" class="task-modal-close" id="tm-close" aria-label="Close">×</button>
             </div>
             <div class="task-modal-body" id="tm-body"></div>
@@ -1082,7 +1310,7 @@
       function openModalFor(id) {
         const item = allById.get(id);
         if (!item || !modal) return;
-        modalImg.src = CAT_IMG[item.category] || '/assets/bowl-feature.jpg';
+        modalImg.src = getDishImg(item);
         modalImg.alt = item.title;
         const routeText = item._ready
           ? `${item.pickup_area || 'Bengaluru'} → ${item.dropoff_area || 'Bengaluru'} (${item.distance_km} km)`

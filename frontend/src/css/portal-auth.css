@@ -1217,3 +1217,33 @@ button {
 .admin-gate-ok[hidden] {
   display: none;
 }
+
+/* 3D Depth Polish on Role Selection & Auth Cards */
+.role-card,
+.form-card-surface {
+  background: linear-gradient(180deg, #ffffff 0%, #fafcfa 100%);
+  box-shadow:
+    0 14px 30px -14px rgba(15, 23, 42, 0.1),
+    0 4px 10px -4px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 #ffffff;
+  transform: perspective(1000px) translateZ(0);
+  transition: transform 0.26s var(--ease), border-color 0.2s var(--ease), box-shadow 0.26s var(--ease);
+}
+
+.role-card:hover,
+.role-card:focus-visible {
+  transform: perspective(1000px) translateY(-4px) rotateX(2deg) translateZ(8px);
+  box-shadow:
+    0 22px 44px -14px rgba(15, 23, 42, 0.16),
+    0 6px 16px -6px rgba(15, 23, 42, 0.08);
+}
+
+.rc-icon {
+  box-shadow: 0 8px 18px -6px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.btn-primary {
+  box-shadow:
+    0 10px 22px -6px var(--accent-ring),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
